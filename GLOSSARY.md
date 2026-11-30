@@ -1,0 +1,45 @@
+# VirtualCog Bridge
+
+An iPhone app that sits between a rider's smart trainer and shifters on one side and a training app on the other, so the training app gets virtual shifting on a single-speed Cog setup.
+
+## Language
+
+### Devices and apps
+
+**Bridge**:
+The iPhone app that connects to the Real Trainer and the Shifters and presents itself to the External App as the Virtual Trainer.
+_Avoid_: MITM, proxy, relay app
+
+**Real Trainer**:
+The physical smart trainer the bike is mounted on (a Zwift Hub One).
+_Avoid_: smart trainer (unqualified), hub, device
+
+**Virtual Trainer**:
+The smart trainer the Bridge presents to the External App, standing in for the Real Trainer.
+_Avoid_: fake trainer, emulated trainer, peripheral
+
+**External App**:
+The training app the rider rides in, connected to the Virtual Trainer, such as Wahoo SYSTM or MyWhoosh.
+_Avoid_: client, host app, game
+
+**Shifter**:
+Any input that produces Shifts: a Zwift Click, the Di2 hood-top buttons, or the Bridge's on-screen +/− buttons.
+_Avoid_: controller, remote, Zwift Play
+
+**Cog**:
+The physical single-speed cog on the Real Trainer; it never changes.
+_Avoid_: using "cog" for the Virtual Gear
+
+### Shifting
+
+**Virtual Gear**:
+The rider's current gear, a number from 1 to 24, which the Bridge applies on top of the resistance the External App asks for.
+_Avoid_: gear (unqualified), level
+
+**Shift**:
+One step of the Virtual Gear, up or down by one.
+_Avoid_: click, press
+
+**Control Mode**:
+How the External App is currently asking the trainer to resist, whichever it set most recently: ERG (hold a target power), SIM (simulate a road grade) or LEVEL (hold a fixed resistance level).
+_Avoid_: workout mode, trainer mode
