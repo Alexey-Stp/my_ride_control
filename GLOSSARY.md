@@ -33,13 +33,13 @@ _Avoid_: using "cog" for the Virtual Gear
 ### Shifting
 
 **Virtual Gear**:
-The rider's current gear, a number from 1 to 24, which the Bridge applies on top of the resistance the External App asks for.
-_Avoid_: gear (unqualified), level
+The rider's current gear, a number from 1 to 24 (1 easiest, 24 hardest) that stands for a gear ratio. In SIM the Real Trainer resists as if the bike were in that gear. In ERG it has no effect until SIM resumes.
+_Avoid_: gear (unqualified), level, grade offset
 
 **Shift**:
 One step of the Virtual Gear, up or down by one.
 _Avoid_: click, press
 
 **Control Mode**:
-How the External App is currently asking the trainer to resist, judged by the last command it sent rather than by what the app calls its mode: ERG (hold a target power), SIM (simulate a road grade) or LEVEL (hold a fixed resistance level). SYSTM's "Level mode" is SIM.
-_Avoid_: workout mode, trainer mode, an app's own mode names
+How the External App is currently asking the trainer to resist, judged by the last command it sent rather than by what the app calls its mode: ERG (hold a target power) or SIM (simulate a road grade). An ERG target of 0 W counts as SIM on a flat road. SYSTM's "Level mode" is SIM.
+_Avoid_: workout mode, trainer mode, LEVEL, an app's own mode names
