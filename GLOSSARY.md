@@ -41,5 +41,5 @@ One step of the Virtual Gear, up or down by one.
 _Avoid_: click, press
 
 **Control Mode**:
-How the External App is currently asking the trainer to resist, judged by the last command it sent rather than by what the app calls its mode: ERG (hold a target power) or SIM (simulate a road grade). An ERG target of 0 W counts as SIM on a flat road. SYSTM's "Level mode" is SIM.
+How the External App is currently asking the trainer to resist, judged by the last command it sent rather than by what the app calls its mode: ERG (hold a target power) or SIM (simulate a road grade). An ERG target of 0 W, a Reset and a Stop each count as SIM on a flat road. SYSTM's "Level mode" is SIM.
 _Avoid_: workout mode, trainer mode, LEVEL, an app's own mode names
