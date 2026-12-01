@@ -40,6 +40,10 @@ _Avoid_: gear (unqualified), level, grade offset
 One step of the Virtual Gear, up or down by one.
 _Avoid_: click, press
 
+**App Shifting**:
+An External App's own virtual shifting, such as MyWhoosh's MyShift, which changes the grade the app sends. It stays off while the Bridge is used, so the Virtual Gear is the only gearing.
+_Avoid_: virtual shifting (unqualified), MyShift as a general term
+
 **Control Mode**:
 How the External App is currently asking the trainer to resist, judged by the last command it sent rather than by what the app calls its mode: ERG (hold a target power) or SIM (simulate a road grade). An ERG target of 0 W, a Reset and a Stop each count as SIM on a flat road. SYSTM's "Level mode" is SIM.
 _Avoid_: workout mode, trainer mode, LEVEL, an app's own mode names
