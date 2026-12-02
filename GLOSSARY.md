@@ -30,6 +30,10 @@ _Avoid_: controller, remote, Zwift Play
 The physical single-speed cog on the Real Trainer; it never changes.
 _Avoid_: using "cog" for the Virtual Gear
 
+**Known Device**:
+A Real Trainer or Shifter the Bridge has used before and reconnects to by itself; the rider can forget it.
+_Avoid_: paired device (pairing is the iPhone's own Bluetooth pairing, which only the Di2 needs), saved device
+
 ### Shifting
 
 **Virtual Gear**:
