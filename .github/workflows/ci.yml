@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core:
+    # Proves BridgeCore uses only the Swift standard library.
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path Core
+
+  app:
+    # Code written on a Windows PC compiles here first. No Simulator tests:
+    # CoreBluetooth doesn't work in the iOS Simulator.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: >
+          xcodebuild
+          -project VirtualCog.xcodeproj
+          -scheme VirtualCog
+          -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO
+          build

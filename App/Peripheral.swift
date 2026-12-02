@@ -1,0 +1,223 @@
+import BridgeCore
+import CoreBluetooth
+import Foundation
+
+/// The Virtual Trainer's `CBPeripheralManager`: publishes the Fitness Machine
+/// service, advertises, answers ATT requests, and sends the core's replies
+/// and notifications through the outbox (§5.1). Everything runs on the main
+/// queue, so delegate callbacks hop to the main actor with `assumeIsolated`.
+final class Peripheral: NSObject, CBPeripheralManagerDelegate {
+    private let onInput: @MainActor (Input) -> Void
+    private let onNote: @MainActor (String) -> Void
+    private var manager: CBPeripheralManager!
+
+    private var serviceAdded = false
+    private var addingService = false
+    private var wantsAdvertising = false
+    private var advertisingStarted = false
+
+    // The characteristics of the published service, rebuilt on each publish.
+    private var controlPoint: CBMutableCharacteristic?
+    private var indoorBikeData: CBMutableCharacteristic?
+    private var machineStatus: CBMutableCharacteristic?
+
+    /// The External Apps seen so far, so replies can go to one of them.
+    private var centrals: [CentralID: CBCentral] = [:]
+
+    // Outbox (§5.1): replies first, then statuses, then the latest ride data.
+    private struct Reply {
+        let central: CBCentral
+        let value: Data
+    }
+    private var replies: [Reply] = []
+    private var statuses: [Data] = []
+    private var latestBikeData: Data?
+
+    init(onInput: @escaping @MainActor (Input) -> Void, onNote: @escaping @MainActor (String) -> Void) {
+        self.onInput = onInput
+        self.onNote = onNote
+        super.init()
+        manager = CBPeripheralManager(delegate: self, queue: nil)
+    }
+
+    var isPoweredOn: Bool { manager.state == .poweredOn }
+
+    func carryOut(_ output: Output) {
+        switch output {
+        case .publishVirtualTrainer:
+            publish()
+        case .advertise(let on):
+            wantsAdvertising = on
+            updateAdvertising()
+        case .reply(let id, let bytes):
+            guard let central = centrals[id] else { return }
+            replies.append(Reply(central: central, value: Data(bytes)))
+            drain()
+        case .notify(let characteristic, let bytes):
+            switch characteristic {
+            case VirtualTrainerGATT.indoorBikeData: latestBikeData = Data(bytes)
+            case VirtualTrainerGATT.status: statuses.append(Data(bytes))
+            default: return
+            }
+            drain()
+        case .screen, .log:
+            break
+        }
+    }
+
+    // MARK: - Publishing and advertising
+
+    private func publish() {
+        guard isPoweredOn, !serviceAdded, !addingService else { return }
+        let feature = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.feature), properties: [.read],
+            value: Data(VirtualTrainerGATT.featureValue), permissions: [.readable])
+        let bikeData = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.indoorBikeData), properties: [.notify],
+            value: nil, permissions: [])
+        let trainingStatus = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.trainingStatus), properties: [.read, .notify],
+            value: nil, permissions: [.readable])
+        let powerRange = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.supportedPowerRange), properties: [.read],
+            value: Data(VirtualTrainerGATT.supportedPowerRangeValue), permissions: [.readable])
+        let point = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.controlPoint), properties: [.write, .indicate],
+            value: nil, permissions: [.writeable])
+        let status = CBMutableCharacteristic(
+            type: CBUUID(string: VirtualTrainerGATT.status), properties: [.notify],
+            value: nil, permissions: [])
+
+        let service = CBMutableService(type: CBUUID(string: VirtualTrainerGATT.service), primary: true)
+        service.characteristics = [feature, bikeData, trainingStatus, powerRange, point, status]
+        controlPoint = point
+        indoorBikeData = bikeData
+        machineStatus = status
+
+        manager.removeAllServices()
+        addingService = true
+        manager.add(service)
+    }
+
+    private func updateAdvertising() {
+        guard isPoweredOn else { return }
+        if wantsAdvertising, serviceAdded, !advertisingStarted {
+            advertisingStarted = true
+            manager.startAdvertising([
+                CBAdvertisementDataLocalNameKey: VirtualTrainerGATT.localName,
+                CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: VirtualTrainerGATT.service)],
+            ])
+        } else if !wantsAdvertising, advertisingStarted {
+            advertisingStarted = false
+            manager.stopAdvertising()
+        }
+    }
+
+    // MARK: - Outbox
+
+    /// Sends the head of each queue in order until iOS says its queue is full;
+    /// `peripheralManagerIsReady` drains again.
+    private func drain() {
+        guard isPoweredOn, serviceAdded,
+              let controlPoint, let indoorBikeData, let machineStatus else { return }
+        while let reply = replies.first {
+            guard manager.updateValue(reply.value, for: controlPoint, onSubscribedCentrals: [reply.central]) else { return }
+            replies.removeFirst()
+        }
+        while let status = statuses.first {
+            guard manager.updateValue(status, for: machineStatus, onSubscribedCentrals: nil) else { return }
+            statuses.removeFirst()
+        }
+        if let frame = latestBikeData {
+            guard manager.updateValue(frame, for: indoorBikeData, onSubscribedCentrals: nil) else { return }
+            latestBikeData = nil
+        }
+    }
+
+    // MARK: - CBPeripheralManagerDelegate
+
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        let on = peripheral.state == .poweredOn
+        if !on {
+            // iOS clears the service and every subscription.
+            serviceAdded = false
+            addingService = false
+            advertisingStarted = false
+            centrals = [:]
+            replies = []
+            statuses = []
+            latestBikeData = nil
+        }
+        note("peripheral state \(peripheral.state.rawValue)")
+        input(.bluetooth(isOn: on))
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        addingService = false
+        if let error {
+            note("adding the service failed: \(error.localizedDescription)")
+            return
+        }
+        serviceAdded = true
+        updateAdvertising()
+        drain()
+    }
+
+    func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+        if let error {
+            advertisingStarted = false
+            note("advertising failed: \(error.localizedDescription)")
+        }
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+        let id = central.identifier.uuidString
+        centrals[id] = central
+        input(.appSubscribed(id, characteristic: characteristic.uuid.uuidString))
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+        input(.appUnsubscribed(central.identifier.uuidString, characteristic: characteristic.uuid.uuidString))
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard request.characteristic.uuid == CBUUID(string: VirtualTrainerGATT.trainingStatus) else {
+            peripheral.respond(to: request, withResult: .attributeNotFound)
+            return
+        }
+        let value = Data(VirtualTrainerGATT.trainingStatusValue)
+        guard request.offset <= value.count else {
+            peripheral.respond(to: request, withResult: .invalidOffset)
+            return
+        }
+        request.value = value.subdata(in: request.offset..<value.count)
+        peripheral.respond(to: request, withResult: .success)
+    }
+
+    /// Answers the ATT write with success at once; result codes travel in
+    /// the core's `reply` indication (§3.1).
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        guard let first = requests.first else { return }
+        peripheral.respond(to: first, withResult: .success)
+        for request in requests {
+            let id = request.central.identifier.uuidString
+            centrals[id] = request.central
+            let bytes = [UInt8](request.value ?? Data())
+            input(.appWrote(id, characteristic: request.characteristic.uuid.uuidString, bytes))
+        }
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        drain()
+    }
+
+    // MARK: - To the Bridge
+
+    private func input(_ input: Input) {
+        MainActor.assumeIsolated { onInput(input) }
+    }
+
+    private func note(_ text: String) {
+        MainActor.assumeIsolated { onNote(text) }
+    }
+}

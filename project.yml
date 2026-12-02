@@ -1,0 +1,48 @@
+name: VirtualCog
+
+packages:
+  Core:
+    path: Core
+
+targets:
+  VirtualCog:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - App
+    dependencies:
+      - package: Core
+        product: BridgeCore
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: VirtualCog
+        NSBluetoothAlwaysUsageDescription: "VirtualCog Bridge connects to your trainer and shifters, and acts as a trainer for your training app."
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+
+schemes:
+  VirtualCog:
+    build:
+      targets:
+        VirtualCog: all
+    run:
+      config: Debug
+    archive:
+      config: Release
