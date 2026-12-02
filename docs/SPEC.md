@@ -88,6 +88,7 @@ App/                           CoreBluetooth, SwiftUI, log file
 
 - **Signing.** `Signing.xcconfig` sets `PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ID_PREFIX).virtualcog` and starts with `#include? "Local.xcconfig"`.
   - The owner's `Local.xcconfig` sets `DEVELOPMENT_TEAM` and `BUNDLE_ID_PREFIX`. `Local.xcconfig.example` shows the two lines with placeholder values.
+  - The owner signs with a free Apple ID (a Personal Team). That works because the app needs no capabilities or entitlements.
   - CI builds without signing, so the include is optional.
 - The screen stays awake: the app sets `UIApplication.shared.isIdleTimerDisabled = true` while it is open.
 
@@ -964,9 +965,13 @@ Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8). Each st
 
 ## 8. Rider's setup checklist
 
-- **On the Mac, once:** `brew install xcodegen`, and a `Local.xcconfig` with your team ID and bundle prefix (copy `Local.xcconfig.example`).
+- **On the Mac, once:**
+  - `brew install xcodegen`.
+  - Sign in to Xcode with your Apple ID (Settings › Accounts). This creates your free Personal Team.
+  - Copy `Local.xcconfig.example` to `Local.xcconfig` and fill in your team ID and a bundle prefix of your own, such as `com.yourname`. The team ID is the Organizational Unit of your "Apple Development" certificate in Keychain Access.
+- **On the iPhone, once:** turn on Developer Mode (Settings › Privacy & Security). After the first install, trust your developer certificate (Settings › General › VPN & Device Management).
 - **On the Mac, after each pull:** `xcodegen generate`, then build and install from Xcode.
-- **With a free Apple ID only:** the app stops launching after 7 days, so reinstall it from Xcode.
+- **Every 7 days:** with a free Apple ID the app stops launching after 7 days. Connect the iPhone and run the app from Xcode again. A paid Apple Developer account would make this once a year.
 - Close Zwift, Zwift Companion, E-TUBE and nRF Connect while the Bridge runs. The Hub, the Click and the Di2 each take one Bluetooth connection, and E-TUBE's connection mode silences D-FLY.
 - Pair the External App only with the Virtual Trainer, never with the Hub (over Bluetooth or ANT+). Don't pair the iPhone in Windows Settings; SYSTM connects inside the app.
 - In MyWhoosh, turn Virtual Shifting (MyShift) off. Gradient Feel defaults to 50 %.
