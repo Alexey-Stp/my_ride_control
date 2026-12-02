@@ -1,0 +1,10 @@
+# Fixture: XcodeGen writes an entitlements file from this mapping.
+name: VirtualCog
+targets:
+  VirtualCog:
+    type: application
+    platform: iOS
+    entitlements:
+      path: App/VirtualCog.entitlements
+      properties:
+        com.apple.developer.healthkit: true

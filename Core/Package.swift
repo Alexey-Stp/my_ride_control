@@ -7,10 +7,10 @@ let package = Package(
     name: "Core",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
-        .library(name: "BridgeCore", targets: ["BridgeCore"]),
+        .library(name: "BridgeCore", targets: ["BridgeCore"])
     ],
     targets: [
         .target(name: "BridgeCore"),
-        .testTarget(name: "BridgeCoreTests", dependencies: ["BridgeCore"]),
+        .testTarget(name: "BridgeCoreTests", dependencies: ["BridgeCore"])
     ]
 )

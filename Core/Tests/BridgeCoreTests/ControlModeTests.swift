@@ -126,7 +126,9 @@ struct ControlModeTests {
         #expect(session.command == .sim(.flatRoad))
     }
 
-    @Test("Commands answered 02 or 03 change nothing", arguments: [[0x04, 0x0A], [0x09], [0x05, 0x31], [0x11, 0x00, 0x00, 0x32], [0x00]] as [[UInt8]])
+    @Test("Commands answered 02 or 03 change nothing", arguments: [
+        [0x04, 0x0A], [0x09], [0x05, 0x31], [0x11, 0x00, 0x00, 0x32], [0x00]
+    ] as [[UInt8]])
     func refusedCommandsChangeNothing(request: [UInt8]) {
         var session = Session.withApp()
         session.write([0x05, 0xC8, 0x00])

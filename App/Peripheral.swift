@@ -46,8 +46,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         switch output {
         case .publishVirtualTrainer:
             publish()
-        case .advertise(let on):
-            wantsAdvertising = on
+        case .advertise(let isOn):
+            wantsAdvertising = isOn
             updateAdvertising()
         case .reply(let id, let bytes):
             guard let central = centrals[id] else { return }
@@ -105,7 +105,7 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             advertisingStarted = true
             manager.startAdvertising([
                 CBAdvertisementDataLocalNameKey: VirtualTrainerGATT.localName,
-                CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: VirtualTrainerGATT.service)],
+                CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: VirtualTrainerGATT.service)]
             ])
         } else if !wantsAdvertising, advertisingStarted {
             advertisingStarted = false
@@ -121,7 +121,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         guard isPoweredOn, serviceAdded,
               let controlPoint, let indoorBikeData, let machineStatus else { return }
         while let reply = replies.first {
-            guard manager.updateValue(reply.value, for: controlPoint, onSubscribedCentrals: [reply.central]) else { return }
+            let sent = manager.updateValue(reply.value, for: controlPoint, onSubscribedCentrals: [reply.central])
+            guard sent else { return }
             replies.removeFirst()
         }
         while let status = statuses.first {
@@ -137,8 +138,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     // MARK: - CBPeripheralManagerDelegate
 
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        let on = peripheral.state == .poweredOn
-        if !on {
+        let isOn = peripheral.state == .poweredOn
+        if !isOn {
             // iOS clears the service and every subscription.
             serviceAdded = false
             addingService = false
@@ -149,7 +150,7 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             latestBikeData = nil
         }
         note("peripheral state \(peripheral.state.rawValue)")
-        input(.bluetooth(isOn: on))
+        input(.bluetooth(isOn: isOn))
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
@@ -170,13 +171,21 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         }
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+    func peripheralManager(
+        _ peripheral: CBPeripheralManager,
+        central: CBCentral,
+        didSubscribeTo characteristic: CBCharacteristic
+    ) {
         let id = central.identifier.uuidString
         centrals[id] = central
         input(.appSubscribed(id, characteristic: characteristic.uuid.uuidString))
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+    func peripheralManager(
+        _ peripheral: CBPeripheralManager,
+        central: CBCentral,
+        didUnsubscribeFrom characteristic: CBCharacteristic
+    ) {
         input(.appUnsubscribed(central.identifier.uuidString, characteristic: characteristic.uuid.uuidString))
     }
 

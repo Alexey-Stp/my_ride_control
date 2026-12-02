@@ -1,0 +1,6 @@
+# Info.plist keys that must exist with a non-empty value (SPEC §2.1). Checked by scripts/check-info-plist.sh.
+# Without it iOS ends the app the first time it touches CoreBluetooth.
+NSBluetoothAlwaysUsageDescription
+# The BLE log files show in Finder and in the Files app.
+UIFileSharingEnabled
+LSSupportsOpeningDocumentsInPlace

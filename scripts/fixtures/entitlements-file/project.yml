@@ -1,0 +1,2 @@
+# Fixture: an .entitlements file fails even when project.yml doesn't name it.
+name: VirtualCog

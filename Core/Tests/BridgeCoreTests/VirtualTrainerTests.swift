@@ -67,7 +67,8 @@ struct AdvertisingTests {
     func screenShowsConnection() {
         var session = Session()
         session.send(.started)
-        #expect(session.screen == Screen(bluetoothOn: false, externalAppConnected: false, command: .sim(.flatRoad), stopped: false))
+        let idle = Screen(bluetoothOn: false, externalAppConnected: false, command: .sim(.flatRoad), stopped: false)
+        #expect(session.screen == idle)
         session.send(.bluetooth(isOn: true))
         #expect(session.screen?.bluetoothOn == true)
         session.subscribe(appA, to: controlPoint)

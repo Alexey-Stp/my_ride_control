@@ -14,7 +14,7 @@ struct ControlPointTests {
         ([0x04, 0x0A], [0x80, 0x04, 0x02]),                               // Resistance: LEVEL doesn't exist
         ([0x09], [0x80, 0x09, 0x02]),                                     // anything else
         ([0x05, 0x31], [0x80, 0x05, 0x03]),                               // short 05
-        ([0x11, 0x00, 0x00, 0x32], [0x80, 0x11, 0x03]),                   // short 11 (needs wind and grade)
+        ([0x11, 0x00, 0x00, 0x32], [0x80, 0x11, 0x03])                    // short 11 (needs wind and grade)
     ] as [([UInt8], [UInt8])])
     func reply(request: [UInt8], reply: [UInt8]) {
         var session = Session.withApp()
@@ -40,7 +40,7 @@ struct ControlPointTests {
         ([0x04, 0x0A], []),                                                         // answered 02: none
         ([0x09], []),
         ([0x05, 0x31], []),                                                         // answered 03: none
-        ([0x11, 0x00, 0x00, 0x32], []),
+        ([0x11, 0x00, 0x00, 0x32], [])
     ] as [([UInt8], [[UInt8]])])
     func status(request: [UInt8], statuses: [[UInt8]]) {
         var session = Session.withApp()

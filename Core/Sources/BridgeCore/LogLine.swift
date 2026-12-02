@@ -19,7 +19,7 @@ public enum LogLine {
     /// The input on an `IN` line, or `nil` for any other line.
     public static func parseInput(_ line: String) -> (at: Int64, input: Input)? {
         let tokens = line.split(separator: " ")
-        guard tokens.count >= 3, tokens[1] == "IN", let at = Int64(tokens[0]) else { return nil }
+        guard tokens.count >= 3, tokens[1] == "IN", let time = Int64(tokens[0]) else { return nil }
         let fields = Array(tokens.dropFirst(3))
         let input: Input
         switch tokens[2] {
@@ -41,7 +41,7 @@ public enum LogLine {
         default:
             return nil
         }
-        return (at, input)
+        return (time, input)
     }
 
     private static func describe(_ input: Input) -> String {
@@ -65,8 +65,8 @@ public enum LogLine {
         switch output {
         case .publishVirtualTrainer:
             return "publishVirtualTrainer"
-        case .advertise(let on):
-            return "advertise " + onOff(on)
+        case .advertise(let isOn):
+            return "advertise " + onOff(isOn)
         case .reply(let central, let bytes):
             return words("reply", central, hexString(bytes))
         case .notify(let characteristic, let bytes):
@@ -82,13 +82,19 @@ public enum LogLine {
         var parts = [
             "screen",
             "bluetooth=" + onOff(screen.bluetoothOn),
-            "app=" + (screen.externalAppConnected ? "connected" : "none"),
+            "app=" + (screen.externalAppConnected ? "connected" : "none")
         ]
         switch screen.command {
         case .erg(let watts):
             parts.append("erg=\(watts)")
         case .sim(let simulation):
-            parts.append("sim wind=\(simulation.wind) grade=\(simulation.grade) crr=\(simulation.crr) cw=\(simulation.cw)")
+            parts += [
+                "sim",
+                "wind=\(simulation.wind)",
+                "grade=\(simulation.grade)",
+                "crr=\(simulation.crr)",
+                "cw=\(simulation.cw)"
+            ]
         }
         if screen.stopped { parts.append("stopped") }
         return parts.joined(separator: " ")

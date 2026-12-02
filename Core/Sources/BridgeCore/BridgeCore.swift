@@ -71,7 +71,11 @@ public struct BridgeCore {
         return [.advertise(true), .log("External App left: advertising again, flat road")]
     }
 
-    private mutating func appWrote(_ bytes: [UInt8], from central: CentralID, to characteristic: UUIDString) -> [Output] {
+    private mutating func appWrote(
+        _ bytes: [UInt8],
+        from central: CentralID,
+        to characteristic: UUIDString
+    ) -> [Output] {
         guard characteristic == VirtualTrainerGATT.controlPoint else {
             return [.log("write to \(characteristic) ignored")]
         }

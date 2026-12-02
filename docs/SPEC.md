@@ -69,6 +69,9 @@ Core/Sources/BridgeCore/
 Core/Tests/BridgeCoreTests/    Swift Testing, plus Fixtures/ (replayed logs)
 App/                           CoreBluetooth, SwiftUI, log file
 .github/workflows/ci.yml
+scripts/                       CI guards, and fixtures/ for their self-tests
+.swiftlint.yml                 SwiftLint settings; CI runs it with --strict
+.gitattributes                 LF line endings, also in a Windows checkout
 ```
 
 **Git-ignored:** `*.xcodeproj`, `App/Info.plist` (XcodeGen writes it from `project.yml`), `Local.xcconfig`, `.build/` and `DerivedData/`.
@@ -98,12 +101,19 @@ App/                           CoreBluetooth, SwiftUI, log file
 - No dependencies, and no `import Foundation` anywhere in `Sources/`. Bytes are `[UInt8]`, time is an integer count of milliseconds, and text is `String`.
 
 ### 2.3 CI (`.github/workflows/ci.yml`)
-- Runs on every push and pull request. Hosted runners are free for this public repo.
-- **Job `core` (ubuntu-latest):** set up a Swift 6 toolchain, then run `swift test --package-path Core`. This proves the core uses no Apple frameworks.
-- **Job `app` (macos-latest):**
-  1. `brew install xcodegen`
-  2. `xcodegen generate`
-  3. `xcodebuild -project VirtualCog.xcodeproj -scheme VirtualCog -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
+- Runs on every pull request and on pushes to `main`. A newer push to the same branch cancels the run in progress. Hosted runners are free for this public repo.
+- The pipeline follows the one in the owner's similar_photo_search app.
+- **Job `changes`:** if a change touches only `docs/`, `.claude/` or Markdown files at the root, every other job is skipped (`scripts/ci-needs-build.sh`). Skipped jobs count as passed.
+- **Job `guards` (ubuntu-latest):**
+  - `scripts/check-core-imports.sh`: nothing in `Core/Sources/` imports a module, `Core/Tests/` imports only `Testing` and `BridgeCore`, and `Core/Package.swift` has no package dependencies (§2.2). Linux alone can't catch `import Foundation`, because Foundation exists there too.
+  - `scripts/check-no-entitlements.sh`: no entitlements file and no entitlements setting, so the free Apple ID can still sign the app (§2.1).
+  - Self-tests: each guard must reject its fixture in `scripts/fixtures/` with the intended message (`scripts/expect-failure.sh`). The docs-only rule has its own self-test.
+  - SwiftLint 0.65.1 with `--strict`, so every warning fails.
+- **Job `core` (ubuntu-latest, `swift:6.0`):** `swift test --package-path Core -Xswiftc -warnings-as-errors`. Swift 6.0 is the oldest toolchain the package accepts.
+- **Job `app` (macos-26, Xcode 26.6):**
+  1. `xcodegen generate`
+  2. `scripts/check-info-plist.sh App/Info.plist`: the generated plist has the required keys from the table in §2.1 and no `UIBackgroundModes`. This check has self-tests too.
+  3. `xcodebuild -project VirtualCog.xcodeproj -scheme VirtualCog -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES build`
 
   Code written on a Windows PC compiles here first.
 - No Simulator or UI tests, because CoreBluetooth doesn't work in the iOS Simulator.

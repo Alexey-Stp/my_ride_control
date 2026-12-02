@@ -39,14 +39,14 @@ final class Bridge: ObservableObject {
     }
 
     private func feed(_ input: Input) {
-        let at = now
-        let outputs = core.handle(input, at: at)
+        let time = now
+        let outputs = core.handle(input, at: time)
         // A tick with no outputs changed nothing, so the log leaves it out.
         if input != .tick || !outputs.isEmpty {
-            log.write(LogLine.format(input, at: at))
+            log.write(LogLine.format(input, at: time))
         }
         for output in outputs {
-            log.write(LogLine.format(output, at: at))
+            log.write(LogLine.format(output, at: time))
             carryOut(output)
         }
     }

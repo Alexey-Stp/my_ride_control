@@ -112,7 +112,10 @@ struct VirtualTrainer {
     }
 
     /// The reply's result code and the Fitness Machine Status to send, if any.
-    private static func apply(_ request: ControlPointRequest.Kind, to controlMode: inout ControlMode) -> (ResultCode, [UInt8]?) {
+    private static func apply(
+        _ request: ControlPointRequest.Kind,
+        to controlMode: inout ControlMode
+    ) -> (ResultCode, [UInt8]?) {
         switch request {
         case .requestControl:
             return (.success, nil)

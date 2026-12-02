@@ -1,0 +1,12 @@
+# CI runs SwiftLint 0.65.1 with --strict, so every warning fails the build. The default rules apply, apart from
+# the change below. SwiftLint also ships Windows builds, so `swiftlint --strict` can run before a push.
+included:
+  - App
+  - Core
+
+excluded:
+  - Core/.build
+
+# The Control Point parser and the log switch over every opcode or input: one case per table row isn't complexity.
+cyclomatic_complexity:
+  ignores_case_statements: true

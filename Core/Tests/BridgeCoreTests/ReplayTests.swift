@@ -11,7 +11,8 @@ struct LogLineTests {
 
     @Test("Output lines")
     func outputLines() {
-        #expect(LogLine.format(.notify(characteristic: "2ADA", [0x08, 0x31, 0x00]), at: 1240) == "1240 OUT notify 2ADA 08 31 00")
+        let notify = LogLine.format(.notify(characteristic: "2ADA", [0x08, 0x31, 0x00]), at: 1240)
+        #expect(notify == "1240 OUT notify 2ADA 08 31 00")
         #expect(LogLine.format(.reply(appA, [0x80, 0x05, 0x01]), at: 1240) == "1240 OUT reply \(appA) 80 05 01")
         #expect(LogLine.format(.advertise(false), at: 7) == "7 OUT advertise off")
         #expect(LogLine.format(.publishVirtualTrainer, at: 7) == "7 OUT publishVirtualTrainer")
@@ -23,7 +24,8 @@ struct LogLineTests {
         let erg = Screen(bluetoothOn: true, externalAppConnected: true, command: .erg(watts: 200), stopped: false)
         #expect(LogLine.format(.screen(erg), at: 5) == "5 OUT screen bluetooth=on app=connected erg=200")
         let stopped = Screen(bluetoothOn: true, externalAppConnected: false, command: .sim(.flatRoad), stopped: true)
-        #expect(LogLine.format(.screen(stopped), at: 5) == "5 OUT screen bluetooth=on app=none sim wind=0 grade=0 crr=40 cw=51 stopped")
+        let stoppedLine = "5 OUT screen bluetooth=on app=none sim wind=0 grade=0 crr=40 cw=51 stopped"
+        #expect(LogLine.format(.screen(stopped), at: 5) == stoppedLine)
     }
 
     @Test("Every input parses back from its line", arguments: [
@@ -34,7 +36,7 @@ struct LogLineTests {
         .appUnsubscribed(appB, characteristic: "2AD2"),
         .appWrote(appA, characteristic: "2AD9", [0x11, 0x00, 0x00, 0x32, 0x00, 0x28, 0x3C]),
         .appWrote(appA, characteristic: "2AD9", []),
-        .tick,
+        .tick
     ] as [Input])
     func roundTrip(input: Input) {
         let parsed = LogLine.parseInput(LogLine.format(input, at: 98765))
@@ -48,7 +50,7 @@ struct LogLineTests {
         "12 IN  appWrote \(appA) 2AD9 5",
         "12 IN  bluetooth maybe",
         "x IN  tick",
-        "",
+        ""
     ])
     func notInputs(line: String) {
         #expect(LogLine.parseInput(line) == nil)

@@ -6,6 +6,8 @@ public struct Simulation: Equatable, Sendable {
     public var grade: Int16
     /// Rolling resistance coefficient, 0.0001.
     public var crr: UInt8
+    // `Cw` is the FTMS field's own name (§5.1), so it keeps its two letters.
+    // swiftlint:disable identifier_name
     /// Wind resistance coefficient, 0.01 kg/m.
     public var cw: UInt8
 
@@ -15,6 +17,7 @@ public struct Simulation: Equatable, Sendable {
         self.crr = crr
         self.cw = cw
     }
+    // swiftlint:enable identifier_name
 
     /// SIM with grade 0 %, wind 0, Crr 0.0040 and Cw 0.51 (§4.4).
     public static let flatRoad = Simulation(wind: 0, grade: 0, crr: 40, cw: 51)
