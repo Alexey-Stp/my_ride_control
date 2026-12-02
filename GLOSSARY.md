@@ -23,7 +23,7 @@ The training app the rider rides in, connected to the Virtual Trainer, such as W
 _Avoid_: client, host app, game
 
 **Shifter**:
-Any input that produces Shifts: a Zwift Click, the Di2 hood-top buttons, or the Bridge's on-screen +/− buttons.
+Any input that produces Shifts: a Zwift Click, the Di2's hood-top buttons (or its main levers, when the rider has set them aside for the trainer), or the Bridge's on-screen +/− buttons.
 _Avoid_: controller, remote, Zwift Play
 
 **Cog**:
@@ -37,7 +37,7 @@ The rider's current gear, a number from 1 to 24 (1 easiest, 24 hardest) that sta
 _Avoid_: gear (unqualified), level, grade offset
 
 **Shift**:
-One step of the Virtual Gear, up or down by one.
+One step of the Virtual Gear: up is one gear harder, down is one gear easier.
 _Avoid_: click, press
 
 **App Shifting**:
