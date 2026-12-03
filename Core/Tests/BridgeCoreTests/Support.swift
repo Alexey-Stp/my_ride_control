@@ -55,6 +55,7 @@ struct Session {
     }
 
     /// Ticks every 100 ms for `milliseconds` and returns everything they sent.
+    @discardableResult
     mutating func ride(for milliseconds: Int64) -> [Output] {
         var outputs: [Output] = []
         for _ in 0..<(milliseconds / 100) {
