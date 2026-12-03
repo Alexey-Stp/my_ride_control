@@ -9,9 +9,12 @@ struct VirtualCogApp: App {
     var body: some Scene {
         WindowGroup {
             RideView(screen: bridge.screen)
-                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { bridge.cameToForeground() }
+                // `initial` covers launch as well as every return to the screen.
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    guard phase == .active else { return }
+                    // The screen stays awake while the app is open (§2.1).
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    bridge.cameToForeground()
                 }
         }
     }

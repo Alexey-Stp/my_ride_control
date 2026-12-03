@@ -2,7 +2,7 @@ import Testing
 @testable import BridgeCore
 
 @Suite("§5.1 Virtual Trainer: advertising and subscriptions")
-struct AdvertisingTests {
+struct VirtualTrainerTests {
     @Test("Launch: nothing is published until Bluetooth is on")
     func launchWaitsForBluetooth() {
         var session = Session()

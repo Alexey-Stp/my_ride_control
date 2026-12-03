@@ -78,7 +78,7 @@ scripts/                       CI guards, and fixtures/ for their self-tests
 
 ### 2.1 Xcode project (`project.yml`)
 - XcodeGen generates the project. Run `xcodegen generate` on the Mac after each pull. Install XcodeGen once with `brew install xcodegen`.
-- One iOS application target, `VirtualCog`, with a deployment target of iOS 17.0. Its sources are `App/`, and it depends on the local package `Core` (product `BridgeCore`).
+- One iOS application target, `VirtualCog`, with a deployment target of iOS 17.0. Its sources are `App/`, and it depends on the local package `Core` (product `BridgeCore`). The app target builds in the Swift 5 language mode (`SWIFT_VERSION: 5.0`); `Core` is Swift 6.
 - **Info.plist properties**, all set in `project.yml`:
 
   | Key | Value | Why |
@@ -87,13 +87,16 @@ scripts/                       CI guards, and fixtures/ for their self-tests
   | `UIFileSharingEnabled` | `true` | Log files show in Finder |
   | `LSSupportsOpeningDocumentsInPlace` | `true` | Log files show in the Files app |
   | `UILaunchScreen` | `{}` | Standard launch screen |
+  | `CFBundleDisplayName` | `VirtualCog` | The name under the icon, where the full name would be cut short |
+  | `UIApplicationSceneManifest` | `UIApplicationSupportsMultipleScenes: false` | One window |
+  | `UISupportedInterfaceOrientations` | portrait only | The ride screen is laid out for portrait |
   | `UIBackgroundModes` | not set | Running in the background is out of scope |
 
-- **Signing.** `Signing.xcconfig` sets `PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ID_PREFIX).virtualcog` and starts with `#include? "Local.xcconfig"`.
+- **Signing.** `Signing.xcconfig` sets a placeholder `BUNDLE_ID_PREFIX = com.example`, then `#include? "Local.xcconfig"`, which overrides it, then `PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ID_PREFIX).virtualcog`.
   - The owner's `Local.xcconfig` sets `DEVELOPMENT_TEAM` and `BUNDLE_ID_PREFIX`. `Local.xcconfig.example` shows the two lines with placeholder values.
   - The owner signs with a free Apple ID (a Personal Team). That works because the app needs no capabilities or entitlements.
   - CI builds without signing, so the include is optional.
-- The screen stays awake: the app sets `UIApplication.shared.isIdleTimerDisabled = true` while it is open.
+- The screen stays awake: `VirtualCogApp` sets `UIApplication.shared.isIdleTimerDisabled = true` at launch and each time the app comes back on screen.
 
 ### 2.2 `Core/Package.swift`
 - `swift-tools-version: 6.0`. One library product, `BridgeCore`, and one test target, `BridgeCoreTests`, using Swift Testing.
@@ -112,7 +115,7 @@ scripts/                       CI guards, and fixtures/ for their self-tests
 - **Job `core` (ubuntu-latest, `swift:6.0`):** `swift test --package-path Core -Xswiftc -warnings-as-errors`. Swift 6.0 is the oldest toolchain the package accepts.
 - **Job `app` (macos-26, Xcode 26.6):**
   1. `xcodegen generate`
-  2. `scripts/check-info-plist.sh App/Info.plist`: the generated plist has the required keys from the table in §2.1 and no `UIBackgroundModes`. This check has self-tests too.
+  2. `scripts/check-info-plist.sh App/Info.plist`: the generated plist has `NSBluetoothAlwaysUsageDescription` and `UILaunchScreen`, both file-sharing keys set to `true`, and no `UIBackgroundModes` (§2.1). The lists are in `scripts/required-plist-keys.txt` and `scripts/forbidden-plist-keys.txt`. This check has self-tests too.
   3. `xcodebuild -project VirtualCog.xcodeproj -scheme VirtualCog -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES build`
 
   Code written on a Windows PC compiles here first.
@@ -193,11 +196,11 @@ public enum Output {
 | `HubLink.swift` | Control path, connect sequence, native and FTMS messages, 100 ms gear limit, read-back, Control Not Permitted retry (§4.2, §5.2) |
 | `VirtualTrainer.swift` | Control Point parsing and replies, status, advertising rule, the once-a-second ride data (§5.1) |
 | `Wire.swift` | Little-endian integers, protobuf varint and zigzag, hex formatting |
-| `LogLine.swift` | Writes every input and output as a log line and parses it back for replay (§4.9) |
+| `LogLine.swift` | Writes every input and output as a log line, leaving out ticks that send nothing, and parses lines back for replay (§4.9) |
 
 | `App/` | Holds |
 |---|---|
-| `VirtualCogApp.swift` | SwiftUI entry; turns the idle timer off |
+| `VirtualCogApp.swift` | SwiftUI entry; turns the idle timer off whenever the app is on screen |
 | `Bridge.swift` | `@MainActor` owner of `BridgeCore`: feeds inputs, carries out outputs, runs the 100 ms tick |
 | `Central.swift` | `CBCentralManager` and `CBPeripheral` delegates for the Hub, Click and Di2 |
 | `Peripheral.swift` | `CBPeripheralManager` delegate for the Virtual Trainer, with the outbox |
@@ -208,8 +211,10 @@ public enum Output {
 
 | `Core/Tests/BridgeCoreTests/` | Holds |
 |---|---|
-| `ClickTests.swift`, `Di2Tests.swift`, `GearTests.swift`, `ControlModeTests.swift`, `VirtualTrainerTests.swift`, `HubTests.swift`, `DeviceTests.swift` | Byte-in, byte-out tests through `handle`, using the tables in §5 |
+| `ClickTests.swift`, `Di2Tests.swift`, `GearTests.swift`, `ControlModeTests.swift`, `ControlPointTests.swift`, `VirtualTrainerTests.swift`, `RideDataTests.swift`, `HubTests.swift`, `DeviceTests.swift` | Byte-in, byte-out tests through `handle`, using the tables in §5. The §5.1 tests are in three files: the Control Point (`ControlPointTests`), advertising and subscriptions (`VirtualTrainerTests`), and Indoor Bike Data (`RideDataTests`) |
+| `LogLineTests.swift` | The log line format, and parsing lines back (§4.9) |
 | `ReplayTests.swift` + `Fixtures/*.log` | Each fixture is a real ride log. Its inputs are fed to a fresh core, and its outputs must come out the same |
+| `Support.swift` | `Session`: feeds `handle` with a running clock and keeps the latest screen, so tests read like a ride |
 
 ## 4. Behaviour
 
@@ -333,7 +338,8 @@ Decided in [#10](https://github.com/Alexey-Stp/my_ride_control/issues/10) and [#
 Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8).
 
 - One text file per launch in the app's Documents folder, named `ride-YYYYMMDD-HHMMSS.log` from the launch time. It is visible in the Files app and in Finder, and can be sent with "Share log". The 30 newest files are kept.
-- **One line per input and per output**, written by `LogLine.swift`. Each line has the milliseconds, the direction, the case name and its fields, with bytes in hex:
+- **One line per input and per output**, written by `LogLine.swift`. The one exception is a tick that sends nothing: it changed nothing, so it gets no line, and the log isn't ten tick lines a second. Replay relies on this, so any rule that changes state on a tick must also send an output from that tick.
+- Each line has the milliseconds, the direction, the case name and its fields, with bytes in hex:
 
   ```
   1234 IN  valueChanged hub 2AD2 44 02 …

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the app's Info.plist against SPEC §2.1. Fails if:
-#   - a key listed in scripts/required-plist-keys.txt is missing or its value is empty;
+#   - a key listed in scripts/required-plist-keys.txt is missing, has an empty value, or doesn't have
+#     the value the list gives it (`Key=value`);
 #   - a key (or array value) listed in scripts/forbidden-plist-keys.txt is present.
 # App/Info.plist is written by `xcodegen generate` from project.yml, so CI runs this after generating.
 # Usage: scripts/check-info-plist.sh App/Info.plist   (macOS only: uses plutil)
@@ -26,11 +27,24 @@ entries() {
 
 status=0
 
-while IFS= read -r key; do
+while IFS= read -r entry; do
+    key="${entry%%=*}"
     # plutil prints its error message to stdout on a missing key, so rely on the exit code.
-    if ! value="$(plutil -extract "$key" raw -o - "$plist" 2>/dev/null)" \
-        || [[ -z "$(echo "$value" | tr -d '[:space:]')" ]]; then
-        echo "error: $plist is missing required key $key (or its value is empty)" >&2
+    if ! plutil -extract "$key" xml1 -o - "$plist" >/dev/null 2>&1; then
+        echo "error: $plist is missing required key $key (SPEC §2.1)" >&2
+        status=1
+        continue
+    fi
+    # `raw` gives strings, numbers and Booleans (`true`/`false`). A dictionary such as UILaunchScreen
+    # has no raw value, and being there is enough.
+    value="$(plutil -extract "$key" raw -o - "$plist" 2>/dev/null)" || continue
+    if [[ "$entry" == *=* ]]; then
+        if [[ "$value" != "${entry#*=}" ]]; then
+            echo "error: $plist must set $key to ${entry#*=}, not $value (SPEC §2.1)" >&2
+            status=1
+        fi
+    elif [[ -z "$(echo "$value" | tr -d '[:space:]')" ]]; then
+        echo "error: $plist has an empty value for required key $key (SPEC §2.1)" >&2
         status=1
     fi
 done < <(entries "$required_file")

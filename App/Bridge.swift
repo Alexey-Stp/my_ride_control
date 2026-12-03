@@ -1,6 +1,6 @@
 import BridgeCore
+import Combine
 import Foundation
-import UIKit
 
 /// Owns the `BridgeCore`: feeds it inputs, logs every input and output, and
 /// carries out the outputs. Holds no rules of its own (§3).
@@ -25,10 +25,9 @@ final class Bridge: ObservableObject {
         }
     }
 
-    /// The app is back on screen: keep it awake and let the core rebuild
-    /// whatever iOS cleared (§4.1, rule 7).
+    /// The app is back on screen: let the core rebuild whatever iOS cleared
+    /// (§4.1, rule 7).
     func cameToForeground() {
-        UIApplication.shared.isIdleTimerDisabled = true
         if peripheral.isPoweredOn {
             feed(.bluetooth(isOn: true))
         }
@@ -41,12 +40,10 @@ final class Bridge: ObservableObject {
     private func feed(_ input: Input) {
         let time = now
         let outputs = core.handle(input, at: time)
-        // A tick with no outputs changed nothing, so the log leaves it out.
-        if input != .tick || !outputs.isEmpty {
-            log.write(LogLine.format(input, at: time))
+        for line in LogLine.lines(for: input, at: time, outputs: outputs) {
+            log.write(line)
         }
         for output in outputs {
-            log.write(LogLine.format(output, at: time))
             carryOut(output)
         }
     }

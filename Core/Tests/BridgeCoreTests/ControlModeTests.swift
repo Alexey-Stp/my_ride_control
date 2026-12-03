@@ -4,7 +4,8 @@ import Testing
 /// §4.4: the kept command, as far as build step 1 goes (no Hub yet).
 @Suite("§4.4 Control Mode: the kept command")
 struct ControlModeTests {
-    private let systmLevel = Simulation(wind: 0, grade: 50, crr: 40, cw: 60)
+    /// `11 00 00 32 00 28 3C`: no wind, 0.5 % grade, Crr 0.0040, Cw 0.60.
+    private let gentleClimb = Simulation(wind: 0, grade: 50, crr: 40, cw: 60)
 
     @Test("Launch: SIM on a flat road")
     func startsFlat() {
@@ -39,7 +40,7 @@ struct ControlModeTests {
     func simulation() {
         var session = Session.withApp()
         session.write([0x11, 0x00, 0x00, 0x32, 0x00, 0x28, 0x3C])
-        #expect(session.command == .sim(systmLevel))
+        #expect(session.command == .sim(gentleClimb))
     }
 
     @Test("0x11 without Crr and Cw: 0.0040 and 0.51")
@@ -84,7 +85,7 @@ struct ControlModeTests {
         session.write([0x08, 0x02])
         #expect(session.command == .sim(.flatRoad))
         session.write([0x07])
-        #expect(session.command == .sim(systmLevel))
+        #expect(session.command == .sim(gentleClimb))
     }
 
     @Test("A second Stop keeps the command from before the first")
@@ -158,6 +159,6 @@ struct ControlModeTests {
         session.subscribe(appB, to: controlPoint)
         session.write([0x05, 0xC8, 0x00], from: appA)
         session.write([0x11, 0x00, 0x00, 0x32, 0x00, 0x28, 0x3C], from: appB)
-        #expect(session.command == .sim(systmLevel))
+        #expect(session.command == .sim(gentleClimb))
     }
 }

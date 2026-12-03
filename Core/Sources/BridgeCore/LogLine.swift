@@ -1,4 +1,5 @@
-/// One BLE log line per input and per output (§4.9):
+/// One BLE log line per input and per output (§4.9), except a tick that
+/// sends nothing:
 ///
 ///     1234 IN  appWrote A1B2…-… 2AD9 05 31 00
 ///     1234 OUT reply A1B2…-… 80 05 01
@@ -8,6 +9,14 @@
 /// core at their times, and expects the same `OUT` lines. Any other line,
 /// such as the app layer's `APP` notes, is skipped.
 public enum LogLine {
+    /// The lines for one `BridgeCore.handle` call: the input, then each
+    /// output in order. A tick that sent nothing changed nothing
+    /// (`Input.tick`), so it gets no line and replay still matches.
+    public static func lines(for input: Input, at now: Int64, outputs: [Output]) -> [String] {
+        let inputLine: [String] = input == .tick && outputs.isEmpty ? [] : [format(input, at: now)]
+        return inputLine + outputs.map { format($0, at: now) }
+    }
+
     public static func format(_ input: Input, at now: Int64) -> String {
         "\(now) IN  " + describe(input)
     }

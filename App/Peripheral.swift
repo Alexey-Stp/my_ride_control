@@ -164,11 +164,20 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         drain()
     }
 
+    /// A failed start is tried again every 2 s for as long as advertising is
+    /// wanted, so the Virtual Trainer can't stay hidden after a drop (§7, #15).
     func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
-        if let error {
-            advertisingStarted = false
-            note("advertising failed: \(error.localizedDescription)")
-        }
+        guard let error else { return }
+        // Already advertising is what was asked for.
+        if (error as? CBError)?.code == .alreadyAdvertising { return }
+        advertisingStarted = false
+        note("advertising failed: \(error.localizedDescription); trying again in 2 s")
+        perform(#selector(retryAdvertising), with: nil, afterDelay: 2)
+    }
+
+    /// Starts advertising if it's still wanted and hasn't started since.
+    @objc private func retryAdvertising() {
+        updateAdvertising()
     }
 
     func peripheralManager(

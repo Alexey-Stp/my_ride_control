@@ -136,10 +136,14 @@ jobs:
         run: |
           f=scripts/fixtures
           bash scripts/expect-failure.sh --expect "missing required key NSBluetoothAlwaysUsageDescription" \
-            --absent "UIFileSharingEnabled" --absent "must not contain" \
+            --absent "UIFileSharingEnabled" --absent "UILaunchScreen" --absent "must not contain" \
             -- bash scripts/check-info-plist.sh "$f/Info-missing-key.plist"
+          bash scripts/expect-failure.sh --expect "must set UIFileSharingEnabled to true, not false" \
+            --absent "LSSupportsOpeningDocumentsInPlace" --absent "missing required key" --absent "must not contain" \
+            -- bash scripts/check-info-plist.sh "$f/Info-wrong-value.plist"
           bash scripts/expect-failure.sh --expect "must not contain UIBackgroundModes" \
-            --absent "missing required key" -- bash scripts/check-info-plist.sh "$f/Info-background.plist"
+            --absent "missing required key" --absent "must set" \
+            -- bash scripts/check-info-plist.sh "$f/Info-background.plist"
 
       - name: Build for a generic iOS device
         run: >
