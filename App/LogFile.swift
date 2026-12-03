@@ -12,10 +12,10 @@ final class LogFile {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let url = documents.appendingPathComponent("ride-\(formatter.string(from: Date())).log")
+        let url = Self.unusedURL(in: documents, named: "ride-\(formatter.string(from: Date()))")
         files.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
-        Self.prune(documents)
+        Self.prune(documents, keeping: url.lastPathComponent)
     }
 
     deinit {
@@ -27,13 +27,27 @@ final class LogFile {
         try? handle?.write(contentsOf: Data((line + "\n").utf8))
     }
 
-    /// Names sort by launch time, so the newest are last.
-    private static func prune(_ documents: URL) {
+    /// `ride-….log`, or `ride-…-2.log` and up when two launches share a
+    /// second, so an earlier log is never overwritten.
+    private static func unusedURL(in documents: URL, named base: String) -> URL {
+        var url = documents.appendingPathComponent("\(base).log")
+        var number = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = documents.appendingPathComponent("\(base)-\(number).log")
+            number += 1
+        }
+        return url
+    }
+
+    /// Keeps the current log and the 29 newest others. The others sort by
+    /// name, which is their launch time. The current one is kept by name,
+    /// so a clock that went back (time zone, daylight saving) can't delete it.
+    private static func prune(_ documents: URL, keeping current: String) {
         let files = FileManager.default
-        let names = ((try? files.contentsOfDirectory(atPath: documents.path)) ?? [])
-            .filter { $0.hasPrefix("ride-") && $0.hasSuffix(".log") }
+        let others = ((try? files.contentsOfDirectory(atPath: documents.path)) ?? [])
+            .filter { $0.hasPrefix("ride-") && $0.hasSuffix(".log") && $0 != current }
             .sorted()
-        for name in names.dropLast(kept) {
+        for name in others.dropLast(kept - 1) {
             try? files.removeItem(at: documents.appendingPathComponent(name))
         }
     }

@@ -17,11 +17,11 @@ fi
 
 status=0
 
-# Skips build output and, when run on the real repository, the self-test fixtures under scripts/.
-skip=(--exclude-dir=.git --exclude-dir=.build --exclude-dir=DerivedData --exclude-dir=fixtures)
+# Skips build output and, when run on the real repository, the self-test fixtures in scripts/fixtures
+# (that path only; a `fixtures` folder anywhere else is checked).
+prune=( \( -name .git -o -name .build -o -name DerivedData -o -path ./scripts/fixtures \) -prune -o )
 
-files="$(find . \( -name .git -o -name .build -o -name DerivedData -o -name fixtures \) -prune \
-    -o -name '*.entitlements' -type f -print | sed 's#^\./##' | sort)"
+files="$(find . "${prune[@]}" -name '*.entitlements' -type f -print | sed 's#^\./##' | sort)"
 if [[ -n "$files" ]]; then
     echo "error: entitlements files found; a free Apple ID can't sign them:" >&2
     echo "$files" >&2
@@ -34,7 +34,12 @@ if hits="$(grep -nE '^[[:space:]]*(entitlements|CODE_SIGN_ENTITLEMENTS)[[:space:
     status=1
 fi
 
-if hits="$(grep -rnE "${skip[@]}" --include='*.xcconfig' '^[[:space:]]*CODE_SIGN_ENTITLEMENTS' . | sed 's#^\./##')"; then
+xcconfigs=()
+while IFS= read -r xcconfig; do
+    xcconfigs+=("$xcconfig")
+done < <(find . "${prune[@]}" -name '*.xcconfig' -type f -print | sed 's#^\./##' | sort)
+if [[ ${#xcconfigs[@]} -gt 0 ]] \
+    && hits="$(grep -HnE '^[[:space:]]*CODE_SIGN_ENTITLEMENTS' "${xcconfigs[@]}")"; then
     echo "error: an xcconfig sets CODE_SIGN_ENTITLEMENTS:" >&2
     echo "$hits" >&2
     status=1

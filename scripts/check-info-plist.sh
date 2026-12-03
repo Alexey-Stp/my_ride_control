@@ -30,14 +30,22 @@ status=0
 while IFS= read -r entry; do
     key="${entry%%=*}"
     # plutil prints its error message to stdout on a missing key, so rely on the exit code.
-    if ! plutil -extract "$key" xml1 -o - "$plist" >/dev/null 2>&1; then
+    if ! xml="$(plutil -extract "$key" xml1 -o - "$plist" 2>/dev/null)"; then
         echo "error: $plist is missing required key $key (SPEC §2.1)" >&2
         status=1
         continue
     fi
-    # `raw` gives strings, numbers and Booleans (`true`/`false`). A dictionary such as UILaunchScreen
-    # has no raw value, and being there is enough.
-    value="$(plutil -extract "$key" raw -o - "$plist" 2>/dev/null)" || continue
+    # A dictionary or an array only has to be there: UILaunchScreen is an empty dictionary, which `raw`
+    # prints as nothing. In plutil's XML the value's own element is the only one starting in column 0.
+    if grep -qE '^<(dict|array)' <<< "$xml"; then
+        continue
+    fi
+    # `raw` gives strings and numbers as they are, and Booleans as `true`/`false`.
+    if ! value="$(plutil -extract "$key" raw -o - "$plist" 2>/dev/null)"; then
+        echo "error: $plist has a value plutil can't print for required key $key (SPEC §2.1)" >&2
+        status=1
+        continue
+    fi
     if [[ "$entry" == *=* ]]; then
         if [[ "$value" != "${entry#*=}" ]]; then
             echo "error: $plist must set $key to ${entry#*=}, not $value (SPEC §2.1)" >&2

@@ -156,12 +156,19 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         addingService = false
         if let error {
-            note("adding the service failed: \(error.localizedDescription)")
+            note("adding the service failed: \(error.localizedDescription); trying again in 2 s")
+            perform(#selector(retryPublish), with: nil, afterDelay: 2)
             return
         }
         serviceAdded = true
         updateAdvertising()
         drain()
+    }
+
+    /// Adds the service again if Bluetooth is still on and it isn't added
+    /// yet; `publish` checks both. Advertising waits until it's added.
+    @objc private func retryPublish() {
+        publish()
     }
 
     /// A failed start is tried again every 2 s for as long as advertising is

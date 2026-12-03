@@ -48,7 +48,8 @@ public struct BridgeCore {
     /// §4.1 rules 6 and 7. On: publish again (iOS clears the service at
     /// power-off; the app layer skips it if it's still there) and advertise
     /// unless an External App is subscribed. Off: the External App counts
-    /// as gone.
+    /// as gone, and the Control Mode resets even if none was subscribed, so
+    /// a command from an app that only wrote doesn't outlive Bluetooth.
     private mutating func bluetoothChanged(isOn: Bool) -> [Output] {
         bluetoothOn = isOn
         if isOn {
@@ -56,8 +57,8 @@ public struct BridgeCore {
         }
         let appWasConnected = trainer.appConnected
         trainer.dropAllSubscriptions()
-        guard appWasConnected else { return [] }
         controlMode.reset()
+        guard appWasConnected else { return [] }
         return [.log("Bluetooth off: External App gone, flat road")]
     }
 

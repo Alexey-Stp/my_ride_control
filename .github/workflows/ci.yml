@@ -83,6 +83,10 @@ jobs:
           bash scripts/expect-failure.sh --expect "an xcconfig sets CODE_SIGN_ENTITLEMENTS" \
             --expect "Signing.xcconfig:2:CODE_SIGN_ENTITLEMENTS" --absent "project.yml configures" \
             -- bash scripts/check-no-entitlements.sh "$f/entitlements-xcconfig"
+          # Only scripts/fixtures is skipped, not every folder named fixtures.
+          bash scripts/expect-failure.sh --expect "entitlements files found" \
+            --expect "App/fixtures/VirtualCog.entitlements" \
+            -- bash scripts/check-no-entitlements.sh "$f/entitlements-in-fixtures-folder"
           bash scripts/expect-failure.sh --expect "project.yml not found" \
             -- bash scripts/check-no-entitlements.sh "$f"
           # Positive: comments that mention entitlements are not settings.

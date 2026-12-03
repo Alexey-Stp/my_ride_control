@@ -153,6 +153,17 @@ struct ControlModeTests {
         #expect(session.command == .sim(.flatRoad))
     }
 
+    @Test("Bluetooth off with no app subscribed: flat road, and nothing left to resume")
+    func bluetoothOffWithoutSubscriber() {
+        var session = Session.launched()
+        session.write([0x05, 0xC8, 0x00])
+        session.write([0x08, 0x01])
+        session.send(.bluetooth(isOn: false))
+        session.send(.bluetooth(isOn: true))
+        session.write([0x07])
+        #expect(session.command == .sim(.flatRoad))
+    }
+
     @Test("Two apps: the latest command wins")
     func latestWins() {
         var session = Session.withApp()
