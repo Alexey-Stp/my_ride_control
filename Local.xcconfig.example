@@ -1,0 +1,5 @@
+// Copy this file to Local.xcconfig (git-ignored) and put in your own values.
+// The team ID is the Organizational Unit of your "Apple Development"
+// certificate in Keychain Access. A free Apple ID (Personal Team) works.
+DEVELOPMENT_TEAM = ABCDE12345
+BUNDLE_ID_PREFIX = com.yourname

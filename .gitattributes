@@ -1,0 +1,4 @@
+# Keep LF everywhere, also on a Windows checkout: bash scripts and Xcode files break with CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

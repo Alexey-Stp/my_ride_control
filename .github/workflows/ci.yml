@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request cancels the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: "26.6"
+  SWIFTLINT_IMAGE: ghcr.io/realm/swiftlint:0.65.1
+
+jobs:
+  # Docs-only changes (docs/, .claude/, root *.md) skip every job below.
+  # Skipped jobs count as passed, so a required check never waits on them.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether the change needs a build
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        # An error in the script must never skip the checks, so it falls back to the full pipeline.
+        run: bash scripts/ci-needs-build.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT" || echo "code=true" >> "$GITHUB_OUTPUT"
+
+  guards:
+    name: Guards & SwiftLint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Core uses the Swift standard library only
+        run: bash scripts/check-core-imports.sh
+
+      - name: No entitlements (free Apple ID)
+        run: bash scripts/check-no-entitlements.sh
+
+      # Self-tests: every guard must reject its fixture *with the intended message* (scripts/expect-failure.sh),
+      # so an unrelated error can't make a self-test pass.
+      - name: Core import check self-tests
+        run: |
+          f=scripts/fixtures
+          bash scripts/expect-failure.sh --expect "Core/Sources must use the Swift standard library only" \
+            --expect "Core/Sources/BridgeCore/ImportsFoundation.swift:2:import Foundation" \
+            --expect "Core/Sources/BridgeCore/ImportsCoreBluetooth.swift:2:@preconcurrency import CoreBluetooth" \
+            --expect "Core/Tests may import only Testing and BridgeCore" \
+            --expect "Core/Tests/BridgeCoreTests/ImportsFoundation.swift:2:import struct Foundation.Date" \
+            --expect "Core/Tests/BridgeCoreTests/ImportsLookAlike.swift:2:import TestingSupport" \
+            --expect "Core/Package.swift must not declare package dependencies" \
+            --expect "Core/Package.swift:7:" \
+            --absent "AllowedImports.swift" \
+            -- bash scripts/check-core-imports.sh "$f/core-imports-forbidden"
+          # A wrong root is an error, not a silent pass.
+          bash scripts/expect-failure.sh --expect "not found" -- bash scripts/check-core-imports.sh "$f"
+          # Positive: imports in comments and strings, a target dependency, and the two allowed test imports.
+          bash scripts/check-core-imports.sh "$f/core-imports-allowed"
+
+      - name: Entitlements check self-tests
+        run: |
+          f=scripts/fixtures
+          bash scripts/expect-failure.sh --expect "entitlements files found" \
+            --expect "App/VirtualCog.entitlements" --absent "project.yml configures" --absent "xcconfig sets" \
+            -- bash scripts/check-no-entitlements.sh "$f/entitlements-file"
+          bash scripts/expect-failure.sh --expect "project.yml configures entitlements" \
+            --expect "project.yml:7:    entitlements:" --absent "entitlements files found" --absent "xcconfig sets" \
+            -- bash scripts/check-no-entitlements.sh "$f/entitlements-project-yml"
+          bash scripts/expect-failure.sh --expect "an xcconfig sets CODE_SIGN_ENTITLEMENTS" \
+            --expect "Signing.xcconfig:2:CODE_SIGN_ENTITLEMENTS" --absent "project.yml configures" \
+            -- bash scripts/check-no-entitlements.sh "$f/entitlements-xcconfig"
+          # Only scripts/fixtures is skipped, not every folder named fixtures.
+          bash scripts/expect-failure.sh --expect "entitlements files found" \
+            --expect "App/fixtures/VirtualCog.entitlements" \
+            -- bash scripts/check-no-entitlements.sh "$f/entitlements-in-fixtures-folder"
+          bash scripts/expect-failure.sh --expect "project.yml not found" \
+            -- bash scripts/check-no-entitlements.sh "$f"
+          # Positive: comments that mention entitlements are not settings.
+          bash scripts/check-no-entitlements.sh "$f/entitlements-allowed"
+
+      - name: Docs-only detection self-test
+        run: bash scripts/ci-needs-build-selftest.sh
+
+      - name: SwiftLint (strict)
+        run: >
+          docker run --rm --volume "$PWD:/work" --workdir /work --entrypoint swiftlint "$SWIFTLINT_IMAGE"
+          lint --strict --reporter github-actions-logging
+
+  core:
+    name: Core tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Swift 6.0 is the oldest toolchain Core/Package.swift accepts; the app job compiles Core with Xcode's newer one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: swift test
+        run: swift test --package-path Core -Xswiftc -warnings-as-errors
+
+  app:
+    name: iOS app build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Code written on a Windows PC compiles here first. No Simulator tests: CoreBluetooth doesn't work in the
+    # iOS Simulator, and the app layer is checked on the iPhone (SPEC §6, §7).
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+
+      - name: Generate Xcode project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+
+      - name: Info.plist keys
+        run: bash scripts/check-info-plist.sh App/Info.plist
+
+      - name: Info.plist check self-tests
+        run: |
+          f=scripts/fixtures
+          bash scripts/expect-failure.sh --expect "missing required key NSBluetoothAlwaysUsageDescription" \
+            --absent "UIFileSharingEnabled" --absent "UILaunchScreen" --absent "must not contain" \
+            -- bash scripts/check-info-plist.sh "$f/Info-missing-key.plist"
+          bash scripts/expect-failure.sh --expect "must set UIFileSharingEnabled to true, not false" \
+            --absent "LSSupportsOpeningDocumentsInPlace" --absent "missing required key" --absent "must not contain" \
+            -- bash scripts/check-info-plist.sh "$f/Info-wrong-value.plist"
+          bash scripts/expect-failure.sh --expect "must not contain UIBackgroundModes" \
+            --absent "missing required key" --absent "must set" \
+            -- bash scripts/check-info-plist.sh "$f/Info-background.plist"
+
+      - name: Build for a generic iOS device
+        run: >
+          xcodebuild
+          -project VirtualCog.xcodeproj
+          -scheme VirtualCog
+          -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+          GCC_TREAT_WARNINGS_AS_ERRORS=YES
+          build

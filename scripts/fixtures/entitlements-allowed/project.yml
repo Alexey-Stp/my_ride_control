@@ -1,0 +1,5 @@
+# Fixture: comments that mention entitlements: or CODE_SIGN_ENTITLEMENTS: are not settings.
+name: VirtualCog
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic

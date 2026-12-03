@@ -1,0 +1,2 @@
+// CODE_SIGN_ENTITLEMENTS stays unset: a free Apple ID can't sign entitlements.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.virtualcog

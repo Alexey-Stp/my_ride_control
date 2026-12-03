@@ -1,0 +1,4 @@
+# Info.plist keys that must NOT be present (SPEC §2.1). Checked by scripts/check-info-plist.sh.
+# Format: `Key` forbids the key entirely; `Key=value` forbids that value inside an array key.
+# Running in the background is out of scope.
+UIBackgroundModes

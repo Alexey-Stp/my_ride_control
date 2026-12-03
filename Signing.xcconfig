@@ -1,0 +1,10 @@
+// Signing for the VirtualCog target.
+// Your own team ID and bundle prefix go in Local.xcconfig (git-ignored);
+// copy Local.xcconfig.example to start. CI builds unsigned and has no Local.xcconfig.
+
+// Placeholder so an unsigned build still has a valid bundle identifier.
+BUNDLE_ID_PREFIX = com.example
+
+#include? "Local.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ID_PREFIX).virtualcog

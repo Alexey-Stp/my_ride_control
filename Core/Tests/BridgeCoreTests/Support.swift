@@ -1,0 +1,117 @@
+import BridgeCore
+
+let appA: CentralID = "A0000000-0000-0000-0000-00000000000A"
+let appB: CentralID = "B0000000-0000-0000-0000-00000000000B"
+
+let controlPoint = VirtualTrainerGATT.controlPoint
+let indoorBikeData = VirtualTrainerGATT.indoorBikeData
+let machineStatus = VirtualTrainerGATT.status
+
+/// Drives one `BridgeCore` through `handle`, keeping the clock and the
+/// latest screen, so tests read like a ride.
+struct Session {
+    private(set) var core = BridgeCore()
+    private(set) var now: Int64 = 0
+    private(set) var screen: Screen?
+
+    /// A launched core with Bluetooth on and no External App.
+    static func launched() -> Session {
+        var session = Session()
+        session.send(.started)
+        session.send(.bluetooth(isOn: true))
+        return session
+    }
+
+    /// A launched core with `app` subscribed to Control Point indications
+    /// and Fitness Machine Status, as SYSTM and MyWhoosh do.
+    static func withApp(_ app: CentralID = appA) -> Session {
+        var session = launched()
+        session.subscribe(app, to: controlPoint)
+        session.subscribe(app, to: machineStatus)
+        return session
+    }
+
+    @discardableResult
+    mutating func send(_ input: Input, after milliseconds: Int64 = 0) -> [Output] {
+        now += milliseconds
+        let outputs = core.handle(input, at: now)
+        if let latest = outputs.screens.last { screen = latest }
+        return outputs
+    }
+
+    @discardableResult
+    mutating func write(_ bytes: [UInt8], from app: CentralID = appA) -> [Output] {
+        send(.appWrote(app, characteristic: controlPoint, bytes))
+    }
+
+    @discardableResult
+    mutating func subscribe(_ app: CentralID, to characteristic: UUIDString) -> [Output] {
+        send(.appSubscribed(app, characteristic: characteristic))
+    }
+
+    @discardableResult
+    mutating func unsubscribe(_ app: CentralID, from characteristic: UUIDString) -> [Output] {
+        send(.appUnsubscribed(app, characteristic: characteristic))
+    }
+
+    /// Ticks every 100 ms for `milliseconds` and returns everything they sent.
+    @discardableResult
+    mutating func ride(for milliseconds: Int64) -> [Output] {
+        var outputs: [Output] = []
+        for _ in 0..<(milliseconds / 100) {
+            outputs += send(.tick, after: 100)
+        }
+        return outputs
+    }
+
+    var command: Command? { screen?.command }
+}
+
+extension Array where Element == Output {
+    /// Control Point indications sent to `app`.
+    func replies(to app: CentralID = appA) -> [[UInt8]] {
+        compactMap { output -> [UInt8]? in
+            guard case .reply(let central, let bytes) = output, central == app else { return nil }
+            return bytes
+        }
+    }
+
+    /// Every Control Point indication, whoever it goes to.
+    var allReplies: [[UInt8]] {
+        compactMap { output -> [UInt8]? in
+            guard case .reply(_, let bytes) = output else { return nil }
+            return bytes
+        }
+    }
+
+    func notifications(on characteristic: UUIDString) -> [[UInt8]] {
+        compactMap { output -> [UInt8]? in
+            guard case .notify(let target, let bytes) = output, target == characteristic else { return nil }
+            return bytes
+        }
+    }
+
+    /// The Bluetooth work, leaving out screen and log lines.
+    var bluetooth: [Output] {
+        filter { output in
+            switch output {
+            case .screen, .log: return false
+            default: return true
+            }
+        }
+    }
+
+    var screens: [Screen] {
+        compactMap { output -> Screen? in
+            guard case .screen(let screen) = output else { return nil }
+            return screen
+        }
+    }
+
+    var logs: [String] {
+        compactMap { output -> String? in
+            guard case .log(let text) = output else { return nil }
+            return text
+        }
+    }
+}

@@ -1,0 +1,2 @@
+// Fixture: an entitlements file named in an xcconfig.
+CODE_SIGN_ENTITLEMENTS = App/VirtualCog.entitlements

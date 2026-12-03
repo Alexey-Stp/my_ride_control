@@ -1,0 +1,11 @@
+# Info.plist keys that must exist (SPEC §2.1). Checked by scripts/check-info-plist.sh.
+# Format: `Key` needs the key, with a non-empty value if it's a string or number (a dictionary
+# or an array only has to be there); `Key=value` also needs that exact value (`true`/`false`
+# for a Boolean).
+# Without it iOS ends the app the first time it touches CoreBluetooth.
+NSBluetoothAlwaysUsageDescription
+# The BLE log files show in Finder and in the Files app.
+UIFileSharingEnabled=true
+LSSupportsOpeningDocumentsInPlace=true
+# The standard launch screen. Its value is an empty dictionary.
+UILaunchScreen
