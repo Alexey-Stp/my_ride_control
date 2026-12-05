@@ -255,7 +255,8 @@ extension BridgeCore {
     mutating func deviceReady(_ kind: DeviceKind, _ id: DeviceID, services: [UUIDString]) -> [Output] {
         switch kind {
         case .click: clickReady(id)
-        case .hub, .di2: []
+        case .di2: di2Ready()
+        case .hub: []
         }
     }
 
@@ -269,7 +270,8 @@ extension BridgeCore {
         guard let kind = devices.kind(of: id), devices.known[kind] == id else { return [] }
         switch kind {
         case .click: return clickValueChanged(characteristic: characteristic, bytes, at: now)
-        case .hub, .di2: return []
+        case .di2: return di2ValueChanged(characteristic: characteristic, bytes, at: now)
+        case .hub: return []
         }
     }
 

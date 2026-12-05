@@ -14,6 +14,7 @@ public struct BridgeCore {
     var devices = Devices()
     var gear = VirtualGear()
     var clickDecoder = ClickDecoder()
+    var di2Decoder = Di2Decoder()
     private var shownScreen: Screen?
 
     public init() {}
