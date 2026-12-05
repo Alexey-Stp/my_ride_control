@@ -11,3 +11,12 @@ Local.xcconfig
 DerivedData/
 xcuserdata/
 .DS_Store
+
+# VS Code: share the tasks and recommended extensions; personal settings stay local
+.vscode/*
+!.vscode/tasks.json
+!.vscode/extensions.json
+
+# Logs copied from the iPhone by `scripts/dev.sh logs`. They hold the rider's weight and nearby Bluetooth
+# device names, so they never go into this public repo (SPEC §4.9).
+device-logs/

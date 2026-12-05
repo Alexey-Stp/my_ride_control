@@ -1,0 +1,201 @@
+{
+  // Every task calls scripts/dev.sh, which also works from a terminal (`scripts/dev.sh help`).
+  // Cmd+Shift+B runs the default build task (iPhone: Run). The default test task is Core: Tests.
+  // Errors and warnings from swift, xcodebuild and SwiftLint show in the Problems panel.
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "presentation": {
+    "reveal": "always",
+    "panel": "shared",
+    "clear": true,
+    "showReuseMessage": false
+  },
+  "tasks": [
+    {
+      "label": "iPhone: Run",
+      "detail": "Build, install and launch on the plugged-in iPhone",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["run"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "iPhone: Build",
+      "detail": "Signed Debug build for the plugged-in iPhone",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["build"],
+      "group": "build",
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "iPhone: Install",
+      "detail": "Install the last iPhone build",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["install"],
+      "problemMatcher": []
+    },
+    {
+      "label": "iPhone: Launch",
+      "detail": "Launch the app on the iPhone (unlock it first)",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["launch"],
+      "problemMatcher": []
+    },
+    {
+      "label": "iPhone: Copy logs",
+      "detail": "Copy ride-*.log from the iPhone into device-logs/ (git-ignored)",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["logs"],
+      "problemMatcher": []
+    },
+    {
+      "label": "iPhone: List devices",
+      "detail": "Devices this Mac knows, with their names and identifiers",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["devices"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Core: Tests",
+      "detail": "swift test with warnings as errors",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["test"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Core: Tests matching…",
+      "detail": "swift test --filter, for one suite or test",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["test", "${input:testFilter}"],
+      "group": "test",
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Core: Tests on Linux (as CI)",
+      "detail": "swift test in Docker on CI's Swift version",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["test-linux"],
+      "group": "test",
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^/work/(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Lint: SwiftLint",
+      "detail": "swiftlint --strict, as CI runs it",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["lint"],
+      "group": "test",
+      "problemMatcher": {
+        "owner": "swiftlint",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Check: Unsigned build (as CI)",
+      "detail": "Build for any iPhone with warnings as errors, no signing",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["check"],
+      "group": "build",
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Check: Everything CI runs",
+      "detail": "Tests (Mac and Linux), SwiftLint and the unsigned build",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["verify"],
+      "group": "test",
+      "problemMatcher": {
+        "owner": "swift",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(?:/work/)?(.+?):(\\d+):(\\d+): (error|warning|note): (.+)$",
+          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+        }
+      }
+    },
+    {
+      "label": "Project: Generate",
+      "detail": "xcodegen generate (cached; every build also runs it)",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["generate"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Clean",
+      "detail": "Remove DerivedData/",
+      "type": "process",
+      "command": "${workspaceFolder}/scripts/dev.sh",
+      "args": ["clean"],
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "testFilter",
+      "type": "promptString",
+      "description": "Suite, test or regex for swift test --filter (e.g. GearWriteTests or noReadBackInErg)",
+      "default": "ReplayTests"
+    }
+  ]
+}
