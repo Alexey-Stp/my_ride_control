@@ -4,13 +4,14 @@
 /// them here with a monotonic time in milliseconds, and carries out the
 /// `Output`s in order. It holds no rules of its own.
 ///
-/// Build step 1 covers the Virtual Trainer alone: advertising, the Control
-/// Point, Fitness Machine Status, ride data and the kept command.
 public struct BridgeCore {
-    private var bluetoothOn = false
-    private var kept = Kept()
-    private var controlMode = ControlMode()
-    private var trainer = VirtualTrainer()
+    // Internal, not private: each part's routing lives in an extension in
+    // that part's own file.
+    var bluetoothOn = false
+    var kept = Kept()
+    var controlMode = ControlMode()
+    var trainer = VirtualTrainer()
+    var devices = Devices()
     private var shownScreen: Screen?
 
     public init() {}
@@ -23,6 +24,7 @@ public struct BridgeCore {
         switch input {
         case .started(let kept):
             self.kept = kept
+            devices = Devices(known: kept.known)
             outputs = []
         case .bluetooth(let isOn):
             outputs = bluetoothChanged(isOn: isOn)
@@ -34,15 +36,29 @@ public struct BridgeCore {
             outputs = appWrote(bytes, from: central, to: characteristic)
         case .tick:
             outputs = trainer.tick(at: now)
-        case .discovered, .connected, .disconnected, .servicesFound, .valueRead, .valueChanged,
-             .tapped, .weightsChanged, .forget:
+        case .discovered(let id, let name, let services, let manufacturerData):
+            outputs = discovered(id, name: name, services: services, manufacturerData: manufacturerData)
+        case .connected(let id):
+            outputs = deviceConnected(id)
+        case .disconnected(let id):
+            outputs = deviceDisconnected(id)
+        case .servicesFound(let id, let services):
+            outputs = servicesFound(id, services)
+        case .valueRead(let id, let characteristic, let bytes):
+            outputs = valueRead(id, characteristic: characteristic, bytes)
+        case .forget(let kind):
+            outputs = forget(kind)
+        case .valueChanged, .tapped, .weightsChanged:
             outputs = []
         }
         let screen = Screen(
             bluetoothOn: bluetoothOn,
             externalAppConnected: trainer.appConnected,
             command: controlMode.kept,
-            stopped: controlMode.stopped)
+            stopped: controlMode.stopped,
+            hub: devices.status(.hub),
+            click: devices.status(.click),
+            di2: devices.status(.di2))
         if screen != shownScreen {
             shownScreen = screen
             outputs.append(.screen(screen))
@@ -51,20 +67,28 @@ public struct BridgeCore {
     }
 
     /// §4.1 rules 6 and 7. On: publish again (iOS clears the service at
-    /// power-off; the app layer skips it if it's still there) and advertise
-    /// unless an External App is subscribed. Off: the External App counts
+    /// power-off; the app layer skips it if it's still there), advertise
+    /// unless an External App is subscribed, then connect the Known Devices
+    /// and scan for missing kinds. Off: every device is lost, the External App counts
     /// as gone, and the Control Mode resets even if none was subscribed, so
     /// a command from an app that only wrote doesn't outlive Bluetooth.
     private mutating func bluetoothChanged(isOn: Bool) -> [Output] {
         bluetoothOn = isOn
         if isOn {
-            return trainer.appConnected ? [.publishVirtualTrainer] : [.publishVirtualTrainer, .advertise(true)]
+            let trainerOutputs: [Output] = trainer.appConnected
+                ? [.publishVirtualTrainer]
+                : [.publishVirtualTrainer, .advertise(true)]
+            return trainerOutputs + devices.bluetoothOn()
+        }
+        var outputs: [Output] = []
+        for kind in devices.bluetoothOff() {
+            outputs += deviceLost(kind)
         }
         let appWasConnected = trainer.appConnected
         trainer.dropAllSubscriptions()
         controlMode.reset()
-        guard appWasConnected else { return [] }
-        return [.log("Bluetooth off: External App gone, flat road")]
+        guard appWasConnected else { return outputs }
+        return outputs + [.log("Bluetooth off: External App gone, flat road")]
     }
 
     /// The last Control Point subscription gone means the External App left:

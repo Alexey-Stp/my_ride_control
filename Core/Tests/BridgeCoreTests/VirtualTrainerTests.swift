@@ -13,7 +13,9 @@ struct VirtualTrainerTests {
     func bluetoothOnPublishesAndAdvertises() {
         var session = Session()
         session.send(.started(Kept()))
-        #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer, .advertise(true)])
+        // Then the scan for devices (§4.1 rule 1).
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.bluetooth == [.publishVirtualTrainer, .advertise(true), .scan(true)])
     }
 
     @Test("didSubscribeTo 0x2AD9: stop advertising")
@@ -53,7 +55,8 @@ struct VirtualTrainerTests {
         var session = Session.withApp()
         session.send(.bluetooth(isOn: false))
         #expect(session.screen?.externalAppConnected == false)
-        #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer, .advertise(true)])
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.bluetooth == [.publishVirtualTrainer, .advertise(true), .scan(true)])
         #expect(session.write([0x00]).allReplies == [])
     }
 
