@@ -134,10 +134,21 @@ public struct BridgeCore {
     public mutating func handle(_ input: Input, at now: Int64) -> [Output]
 }
 
-public enum DeviceKind { case hub, click, di2 }
+public enum DeviceKind: String { case hub, click, di2 }
 public typealias DeviceID = String   // CBPeripheral.identifier.uuidString
 public typealias CentralID = String  // CBCentral.identifier.uuidString
 public typealias UUIDString = String // "2AD9", "00000002-19CA-4651-86E5-FA29DCDD09D1", …
+
+public struct Weights {                                   // kg × 100, as PhysicalParam sends them (§5.2)
+    public var riderKgX100: UInt32
+    public var bikeKgX100: UInt32
+    public static let defaults: Weights                   // 75.00 kg and 8.30 kg
+}
+
+public struct Kept {                                      // what the app keeps between launches (§4.8)
+    public var weights: Weights
+    public var known: [DeviceKind: DeviceID]
+}
 
 public enum Input {
     case started(Kept)                                    // launch: weights and Known Devices (§4.8)
@@ -146,13 +157,13 @@ public enum Input {
     case connected(DeviceID)
     case disconnected(DeviceID)
     case servicesFound(DeviceID, [UUIDString])
-    case valueRead(DeviceID, characteristic: UUIDString, [UInt8])     // read results, e.g. firmware revision
+    case valueRead(DeviceID, characteristic: UUIDString, [UInt8])     // read results, e.g. firmware revision; empty: the read failed
     case valueChanged(DeviceID, characteristic: UUIDString, [UInt8])  // notifications and indications
     case appSubscribed(CentralID, characteristic: UUIDString)
     case appUnsubscribed(CentralID, characteristic: UUIDString)
     case appWrote(CentralID, characteristic: UUIDString, [UInt8])     // Control Point writes
     case tapped(up: Bool)                                 // on-screen +/− button
-    case weightsChanged(riderKg: Double, bikeKg: Double)
+    case weightsChanged(Weights)
     case forget(DeviceKind)
     case tick                                             // every 100 ms
 }
@@ -172,10 +183,28 @@ public enum Output {
     case screen(Screen)                                   // the whole screen state (§4.7)
     case log(String)                                      // a free-text log line
 }
+
+public enum Command { case erg(watts: Int16), sim(Simulation) }   // the kept command (§4.4)
+public enum DeviceStatus { case searching, waiting, connected(name: String?, firmware: String?) }
+public enum ControlPath { case native, gearsOff(reason: String) }
+public enum ReadBack { case matches(UInt32), differs(sent: UInt32, got: UInt32) }  // ratio × 10000
+
+public struct Screen {
+    public var bluetoothOn: Bool
+    public var externalAppConnected: Bool
+    public var command: Command
+    public var stopped: Bool                              // the External App stopped or paused the ride
+    public var gear: Int                                  // 1–24
+    public var gearFlashing: Bool                         // 500 ms after a Shift past gear 1 or 24
+    public var hub, click, di2: DeviceStatus
+    public var path: ControlPath?                         // nil until a connected Hub's path is picked
+    public var readBack: ReadBack?
+    public var hubProblem: String?                        // a refusal from the Hub, until it next accepts
+}
 ```
 
-- `Kept` holds the rider weight, the bike weight and one optional `DeviceID` per `DeviceKind`.
-- `Screen` is a plain value that SwiftUI draws (§4.7).
+- `Kept` holds the two `Weights` and one optional `DeviceID` per `DeviceKind`. The rider weight is 75 kg until the rider enters theirs.
+- `Screen` is a plain value that SwiftUI draws (§4.7): `.waiting` reads "Lost, waiting", or for the Di2 "Di2 asleep: press a button".
 - **Rules for the app layer:**
   - Answer every ATT write request on the Control Point with success at once, then feed `appWrote`. Result codes travel in the `reply` indication ([#11](https://github.com/Alexey-Stp/my_ride_control/issues/11)).
   - Turn `connect(id)` into `retrievePeripherals(withIdentifiers:)` plus `connect`. If iOS doesn't know the identifier any more, scan and connect when that identifier is seen.
@@ -937,6 +966,8 @@ The mapping is fixed in code. The Bridge has no setting for it. Up is one gear h
 ## 7. On-device test plan
 
 Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8). Each step is a build that is installed by cable, checked on the bike, and read back from the Bridge's log before the next step starts. The items come from the tickets named in each step.
+
+Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-bridge.md`); the step lists remain the checklist for rides.
 
 ### Step 1: Virtual Trainer alone (no Hub, no Shifters)
 - **Discovery first.** Does SYSTM on Windows list the Virtual Trainer, and under which name? iOS can't send the FTMS Service Data, and the 17-character name "VirtualCog Bridge" may be cut short or never reach Windows' passive scan. If so, shorten the name. MyWhoosh is known to cope; SYSTM over Bluetooth is unproven ([iOS as an FTMS peripheral](https://github.com/Alexey-Stp/my_ride_control/issues/6)).

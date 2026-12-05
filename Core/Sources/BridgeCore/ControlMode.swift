@@ -35,7 +35,7 @@ public enum Command: Equatable, Sendable {
 }
 
 /// The kept command and whether the External App stopped the ride (§4.4).
-/// Build step 1 only keeps it; the Hub link that sends it comes in step 4.
+/// `HubLink` sends it to the Hub (§4.2).
 struct ControlMode {
     /// FTMS `0x05` above this is capped: the Hub's own maximum.
     static let maxErgWatts: Int16 = 1000
