@@ -13,6 +13,7 @@ public struct BridgeCore {
     var trainer = VirtualTrainer()
     var devices = Devices()
     var gear = VirtualGear()
+    var clickDecoder = ClickDecoder()
     private var shownScreen: Screen?
 
     public init() {}
@@ -52,10 +53,22 @@ public struct BridgeCore {
             outputs = forget(kind)
         case .tapped(let isUp):
             outputs = shift(up: isUp, at: now)
-        case .valueChanged, .weightsChanged:
+        case .valueChanged(let id, let characteristic, let bytes):
+            outputs = deviceValueChanged(id, characteristic: characteristic, bytes, at: now)
+        case .weightsChanged:
             outputs = []
         }
-        let screen = Screen(
+        let screen = currentScreen
+        if screen != shownScreen {
+            shownScreen = screen
+            outputs.append(.screen(screen))
+        }
+        return outputs
+    }
+
+    /// Everything the ride screen shows, as it is now (§4.7).
+    private var currentScreen: Screen {
+        Screen(
             bluetoothOn: bluetoothOn,
             externalAppConnected: trainer.appConnected,
             command: controlMode.kept,
@@ -65,11 +78,6 @@ public struct BridgeCore {
             hub: devices.status(.hub),
             click: devices.status(.click),
             di2: devices.status(.di2))
-        if screen != shownScreen {
-            shownScreen = screen
-            outputs.append(.screen(screen))
-        }
-        return outputs
     }
 
     /// §4.1 rules 6 and 7. On: publish again (iOS clears the service at

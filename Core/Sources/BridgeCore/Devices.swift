@@ -253,7 +253,24 @@ extension BridgeCore {
 
     /// The kind's expected service is found: its own setup goes here.
     mutating func deviceReady(_ kind: DeviceKind, _ id: DeviceID, services: [UUIDString]) -> [Output] {
-        []
+        switch kind {
+        case .click: clickReady(id)
+        case .hub, .di2: []
+        }
+    }
+
+    /// A notification or indication from a Known Device, to its kind's part.
+    mutating func deviceValueChanged(
+        _ id: DeviceID,
+        characteristic: UUIDString,
+        _ bytes: [UInt8],
+        at now: Int64
+    ) -> [Output] {
+        guard let kind = devices.kind(of: id), devices.known[kind] == id else { return [] }
+        switch kind {
+        case .click: return clickValueChanged(characteristic: characteristic, bytes, at: now)
+        case .hub, .di2: return []
+        }
     }
 
     /// The firmware revision is read, or known to be missing (`nil`).
