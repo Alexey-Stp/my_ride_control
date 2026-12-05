@@ -27,8 +27,8 @@ struct VirtualTrainer {
     private var statusSubscribers: Set<CentralID> = []
     private var bikeDataSubscribers: Set<CentralID> = []
     private var nextFrameAt: Int64?
-    /// The Hub's latest values. Zeros until the Hub link exists (step 2).
-    private var rideData = RideData()
+    /// The Hub's latest values; zeros while the Hub is missing (§4.6).
+    private(set) var rideData = RideData()
 
     /// An External App is subscribed to Control Point indications.
     var appConnected: Bool { !controlPointSubscribers.isEmpty }
@@ -79,6 +79,11 @@ struct VirtualTrainer {
     }
 
     // MARK: Ride data
+
+    /// The Hub's latest speed, cadence and power, for the next frame.
+    mutating func update(_ data: RideData) {
+        rideData = data
+    }
 
     mutating func tick(at now: Int64) -> [Output] {
         guard let due = nextFrameAt, now >= due else { return [] }

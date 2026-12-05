@@ -4,6 +4,10 @@ enum Wire {
         Int16(bitPattern: UInt16(bytes[index]) | UInt16(bytes[index + 1]) << 8)
     }
 
+    static func uint16(_ bytes: [UInt8], at index: Int) -> UInt16 {
+        UInt16(bytes[index]) | UInt16(bytes[index + 1]) << 8
+    }
+
     static func bytes(_ value: Int16) -> [UInt8] {
         bytes(UInt16(bitPattern: value))
     }

@@ -271,7 +271,7 @@ extension BridgeCore {
         switch kind {
         case .click: return clickValueChanged(characteristic: characteristic, bytes, at: now)
         case .di2: return di2ValueChanged(characteristic: characteristic, bytes, at: now)
-        case .hub: return []
+        case .hub: return hubValueChanged(characteristic: characteristic, bytes, at: now)
         }
     }
 
@@ -282,6 +282,9 @@ extension BridgeCore {
 
     /// A Known Device dropped, or was forgotten.
     mutating func deviceLost(_ kind: DeviceKind) -> [Output] {
-        []
+        switch kind {
+        case .hub: hubLost()
+        case .click, .di2: []
+        }
     }
 }
