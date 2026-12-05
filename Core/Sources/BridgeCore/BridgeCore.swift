@@ -15,6 +15,7 @@ public struct BridgeCore {
     var gear = VirtualGear()
     var clickDecoder = ClickDecoder()
     var di2Decoder = Di2Decoder()
+    var hub = HubLink()
     private var shownScreen: Screen?
 
     public init() {}
@@ -78,7 +79,8 @@ public struct BridgeCore {
             gearFlashing: gear.flashing,
             hub: devices.status(.hub),
             click: devices.status(.click),
-            di2: devices.status(.di2))
+            di2: devices.status(.di2),
+            path: hub.path)
     }
 
     /// §4.1 rules 6 and 7. On: publish again (iOS clears the service at

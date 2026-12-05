@@ -50,6 +50,60 @@ extension BridgeCore {
     /// The Hub dropped or was forgotten: the Virtual Trainer sends zeros.
     mutating func hubLost() -> [Output] {
         trainer.update(RideData())
+        hub.lost()
         return []
+    }
+}
+
+/// The Hub's native messages (§5.2): a type byte, then a proto2 message.
+/// Every one goes to `ZwiftGATT.syncRX` without response.
+enum NativeMessage {
+    static let handshake: [UInt8] = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E, 0x02, 0x01]
+    static let initMessage: [UInt8] = [0x41, 0x08, 0x05]
+    /// Grade only, 0 %: the Hub ignores gears until it has a native grade.
+    static let flatGrade: [UInt8] = [0x04, 0x22, 0x02, 0x10, 0x00]
+    /// HubRequest DataId 520: the gear the Hub holds.
+    static let readBackRequest: [UInt8] = [0x00, 0x08, 0x88, 0x04]
+
+    /// HubCommand 5 → PhysicalParam 2: `04 2A <len> 10 <varint(ratio)>`.
+    static func gear(_ ratio: UInt32) -> [UInt8] {
+        command(0x2A, [0x10] + Wire.varint(UInt64(ratio)))
+    }
+
+    /// PhysicalParam with gear ratio (2), bike weight (4) and rider weight (5).
+    static func physical(_ ratio: UInt32, _ weights: Weights) -> [UInt8] {
+        command(0x2A, [0x10] + Wire.varint(UInt64(ratio))
+            + [0x20] + Wire.varint(UInt64(weights.bikeKgX100))
+            + [0x28] + Wire.varint(UInt64(weights.riderKgX100)))
+    }
+
+    /// One FTMS `0x11` as SimulationParam: wind (m/s × 100, from 0.001 m/s
+    /// ÷ 10, rounded half away from zero) and grade, both zigzag; CWa = Cw × 100;
+    /// Crr = Crr × 10 (§5.2 SIM conversion).
+    static func grade(from simulation: Simulation) -> [UInt8] {
+        let wind = Int32(simulation.wind)
+        let windX100 = (wind + (wind >= 0 ? 5 : -5)) / 10
+        return command(0x22, [0x08] + Wire.varint(UInt64(Wire.zigzag(windX100)))
+            + [0x10] + Wire.varint(UInt64(Wire.zigzag(Int32(simulation.grade))))
+            + [0x18] + Wire.varint(UInt64(simulation.cw) * 100)
+            + [0x20] + Wire.varint(UInt64(simulation.crr) * 10))
+    }
+
+    /// HubCommand (type `0x04`) with one length-delimited field.
+    private static func command(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
+        [0x04, tag] + Wire.varint(UInt64(body.count)) + body
+    }
+}
+
+/// FTMS Control Point writes to the Hub (§5.2), with response.
+enum FTMSWrite {
+    static let requestControl: [UInt8] = [0x00]
+
+    static func targetPower(_ watts: Int16) -> [UInt8] {
+        [0x05] + Wire.bytes(watts)
+    }
+
+    static func simulation(_ simulation: Simulation) -> [UInt8] {
+        [0x11] + simulation.bytes
     }
 }

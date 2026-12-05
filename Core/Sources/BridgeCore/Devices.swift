@@ -256,7 +256,7 @@ extension BridgeCore {
         switch kind {
         case .click: clickReady(id)
         case .di2: di2Ready()
-        case .hub: []
+        case .hub: hubReady(id, services: services)
         }
     }
 
@@ -277,7 +277,10 @@ extension BridgeCore {
 
     /// The firmware revision is read, or known to be missing (`nil`).
     mutating func firmwareKnown(_ kind: DeviceKind, _ firmware: String?) -> [Output] {
-        []
+        switch kind {
+        case .hub: hubFirmwareKnown(firmware)
+        case .click, .di2: []
+        }
     }
 
     /// A Known Device dropped, or was forgotten.

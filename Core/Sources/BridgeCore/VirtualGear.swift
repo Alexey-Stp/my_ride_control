@@ -39,6 +39,7 @@ extension BridgeCore {
     /// Every Shift, from the Click, the Di2 or the on-screen buttons, comes
     /// through here (§4.3).
     mutating func shift(up isUp: Bool, at now: Int64) -> [Output] {
+        guard !hub.isGearsOff else { return [.log("Gears off: Shift ignored")] }
         guard gear.shift(up: isUp, at: now) else {
             return [.log("Shift \(isUp ? "up" : "down") past gear \(gear.gear) dropped")]
         }
