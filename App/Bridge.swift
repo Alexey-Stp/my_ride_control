@@ -9,6 +9,7 @@ final class Bridge: ObservableObject {
     @Published private(set) var screen: Screen?
 
     private var core = BridgeCore()
+    private let settings: Settings
     private let log = LogFile()
     private let launchNanoseconds = DispatchTime.now().uptimeNanoseconds
     private var peripheral: Peripheral!
@@ -17,7 +18,8 @@ final class Bridge: ObservableObject {
     private var radioOn = false
     private var timer: Timer?
 
-    init() {
+    init(settings: Settings) {
+        self.settings = settings
         peripheral = Peripheral(
             onInput: { [weak self] input in self?.feed(input) },
             onNote: { [weak self] text in self?.note(text) },
@@ -28,7 +30,7 @@ final class Bridge: ObservableObject {
             onNote: { [weak self] text in self?.note(text) },
             onState: { [weak self] _ in self?.radiosChanged() }
         )
-        feed(.started(Kept()))
+        feed(.started(settings.kept))
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.feed(.tick) }
         }
@@ -40,6 +42,25 @@ final class Bridge: ObservableObject {
         if radioOn {
             feed(.bluetooth(isOn: true))
         }
+    }
+
+    /// The on-screen − or + button (§4.3).
+    func tap(up isUp: Bool) {
+        feed(.tapped(up: isUp))
+    }
+
+    /// Saves the weights, then tells the core if they changed (§4.3).
+    func setWeights(_ weights: Weights) {
+        let changed = weights != settings.weights
+        settings.setWeights(weights)
+        if changed {
+            feed(.weightsChanged(weights))
+        }
+    }
+
+    /// Settings' Forget button. The core answers with `remember(kind, nil)`.
+    func forget(_ kind: DeviceKind) {
+        feed(.forget(kind))
     }
 
     /// `bluetooth(isOn: true)` once the central and the peripheral manager
@@ -76,8 +97,8 @@ final class Bridge: ObservableObject {
             peripheral.carryOut(output)
         case .scan, .connect, .cancel, .discoverAndSubscribe, .read, .write:
             central.carryOut(output)
-        case .remember:
-            break // Saved with Settings.
+        case .remember(let kind, let id):
+            settings.remember(kind, id)
         }
     }
 

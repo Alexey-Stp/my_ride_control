@@ -27,6 +27,16 @@ final class LogFile {
         try? handle?.write(contentsOf: Data((line + "\n").utf8))
     }
 
+    /// The kept `ride-*.log` files, newest first, for "Share log" (§4.7).
+    static func recentURLs() -> [URL] {
+        let files = FileManager.default
+        guard let documents = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return [] }
+        return ((try? files.contentsOfDirectory(atPath: documents.path)) ?? [])
+            .filter { $0.hasPrefix("ride-") && $0.hasSuffix(".log") }
+            .sorted(by: >)
+            .map { documents.appendingPathComponent($0) }
+    }
+
     /// `ride-….log`, or `ride-…-2.log` and up when two launches share a
     /// second, so an earlier log is never overwritten.
     private static func unusedURL(in documents: URL, named base: String) -> URL {
