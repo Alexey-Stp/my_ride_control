@@ -6,14 +6,16 @@ struct VirtualTrainerTests {
     @Test("Launch: nothing is published until Bluetooth is on")
     func launchWaitsForBluetooth() {
         var session = Session()
-        #expect(session.send(.started).bluetooth == [])
+        #expect(session.send(.started(Kept())).bluetooth == [])
     }
 
     @Test("Bluetooth on: publish the service and advertise, with or without the Hub")
     func bluetoothOnPublishesAndAdvertises() {
         var session = Session()
-        session.send(.started)
-        #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer, .advertise(true)])
+        session.send(.started(Kept()))
+        // Then the scan for devices (§4.1 rule 1).
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.bluetooth == [.publishVirtualTrainer, .advertise(true), .scan(true)])
     }
 
     @Test("didSubscribeTo 0x2AD9: stop advertising")
@@ -53,7 +55,8 @@ struct VirtualTrainerTests {
         var session = Session.withApp()
         session.send(.bluetooth(isOn: false))
         #expect(session.screen?.externalAppConnected == false)
-        #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer, .advertise(true)])
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.bluetooth == [.publishVirtualTrainer, .advertise(true), .scan(true)])
         #expect(session.write([0x00]).allReplies == [])
     }
 
@@ -63,10 +66,22 @@ struct VirtualTrainerTests {
         #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer])
     }
 
+    @Test("§3.1: subscriptions iOS kept while only the central was off, reported before Bluetooth on: no advertising")
+    func keptSubscriptionsAfterCentralOutage() {
+        var session = Session.withApp()
+        session.send(.bluetooth(isOn: false))
+        session.subscribe(appA, to: controlPoint)
+        session.subscribe(appA, to: machineStatus)
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.contains(.publishVirtualTrainer))
+        #expect(!out.contains(.advertise(true)))
+        #expect(session.screen?.externalAppConnected == true)
+    }
+
     @Test("The screen shows Bluetooth and the External App")
     func screenShowsConnection() {
         var session = Session()
-        session.send(.started)
+        session.send(.started(Kept()))
         let idle = Screen(bluetoothOn: false, externalAppConnected: false, command: .sim(.flatRoad), stopped: false)
         #expect(session.screen == idle)
         session.send(.bluetooth(isOn: true))

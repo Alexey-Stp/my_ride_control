@@ -63,3 +63,64 @@ struct RideDataTests {
         #expect(session.ride(for: 5000) == [])
     }
 }
+
+/// §4.6 and §5.2: the Hub's Indoor Bike Data feeds the Virtual Trainer's frame.
+@Suite("§4.6 Ride data from the Hub")
+struct HubRideDataTests {
+    /// §5.2 example from S1 line 73: 23.60 km/h, 38 rpm, 120 W.
+    private let frame0264: [UInt8] = [0x64, 0x02, 0x38, 0x09, 0x4C, 0x00, 0x14, 0x00, 0x78, 0x00, 0x00]
+
+    private func riding() -> Session {
+        var session = Session.launched()
+        session.connectHub()
+        session.subscribe(appA, to: indoorBikeData)
+        return session
+    }
+
+    private func nextFrame(after hubFrame: [UInt8], on session: inout Session) -> [UInt8]? {
+        session.send(.valueChanged(hubID, characteristic: HubGATT.indoorBikeData, hubFrame))
+        return session.ride(for: 1000).notifications(on: indoorBikeData).last
+    }
+
+    @Test("Flags 0x0264 (before an FTMS Start): speed, cadence, power")
+    func hubFrame0264() {
+        var session = riding()
+        #expect(nextFrame(after: frame0264, on: &session) == [0x44, 0x00, 0x38, 0x09, 0x4C, 0x00, 0x78, 0x00])
+    }
+
+    @Test("Flags 0x02FE (after an FTMS Start): offsets 2, 6 and 15")
+    func hubFrame02FE() {
+        var session = riding()
+        let frame: [UInt8] = [
+            0xFE, 0x02, 0xEA, 0x0B, 0x00, 0x00, 0xB4, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x14, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00
+        ]
+        #expect(nextFrame(after: frame, on: &session) == [0x44, 0x00, 0xEA, 0x0B, 0xB4, 0x00, 0xC8, 0x00])
+    }
+
+    @Test("Fields after power still count toward the length the flags need")
+    func skippedFieldsCountTowardLength() {
+        var session = riding()
+        // Flags 0x0144: cadence, power, Expended Energy (5 bytes): 13 bytes in all.
+        let full: [UInt8] = [0x44, 0x01, 0x10, 0x00, 0xB4, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        #expect(nextFrame(after: full, on: &session) == [0x44, 0x00, 0x10, 0x00, 0xB4, 0x00, 0xC8, 0x00])
+        let cut = [0x44, 0x01, 0x20, 0x00, 0x10, 0x00, 0x64, 0x00, 0x00, 0x00] as [UInt8]
+        #expect(nextFrame(after: cut, on: &session) == [0x44, 0x00, 0x10, 0x00, 0xB4, 0x00, 0xC8, 0x00])
+    }
+
+    @Test("Review Focus 2: a frame shorter than its flags need is dropped")
+    func shortFrameDropped() {
+        var session = riding()
+        _ = nextFrame(after: frame0264, on: &session)
+        #expect(nextFrame(after: [0x64, 0x02, 0x38, 0x09], on: &session)
+            == [0x44, 0x00, 0x38, 0x09, 0x4C, 0x00, 0x78, 0x00])
+    }
+
+    @Test("Zeros again once the Hub is lost")
+    func zerosWhenHubLost() {
+        var session = riding()
+        _ = nextFrame(after: frame0264, on: &session)
+        session.send(.disconnected(hubID))
+        #expect(session.ride(for: 1000).notifications(on: indoorBikeData).last == [0x44, 0, 0, 0, 0, 0, 0, 0])
+    }
+}

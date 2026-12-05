@@ -27,8 +27,8 @@ struct VirtualTrainer {
     private var statusSubscribers: Set<CentralID> = []
     private var bikeDataSubscribers: Set<CentralID> = []
     private var nextFrameAt: Int64?
-    /// The Hub's latest values. Zeros until the Hub link exists (step 2).
-    private var rideData = RideData()
+    /// The Hub's latest values; zeros while the Hub is missing (§4.6).
+    private(set) var rideData = RideData()
 
     /// An External App is subscribed to Control Point indications.
     var appConnected: Bool { !controlPointSubscribers.isEmpty }
@@ -80,6 +80,11 @@ struct VirtualTrainer {
 
     // MARK: Ride data
 
+    /// The Hub's latest speed, cadence and power, for the next frame.
+    mutating func update(_ data: RideData) {
+        rideData = data
+    }
+
     mutating func tick(at now: Int64) -> [Output] {
         guard let due = nextFrameAt, now >= due else { return [] }
         nextFrameAt = now + 1000
@@ -93,12 +98,18 @@ struct VirtualTrainer {
     // MARK: Control Point
 
     /// Answers one Control Point write at once, locally, and applies it to
-    /// the kept command. Never waits for the Hub (§5.1, reply rule).
-    func write(_ bytes: [UInt8], from central: CentralID, to controlMode: inout ControlMode) -> [Output] {
+    /// the kept command. Never waits for the Hub (§5.1, reply rule). Also
+    /// returns what the Hub must now get, if anything (§4.4).
+    func write(
+        _ bytes: [UInt8],
+        from central: CentralID,
+        to controlMode: inout ControlMode
+    ) -> (outputs: [Output], action: HubAction?) {
         guard let request = ControlPointRequest(bytes) else {
-            return [.log("empty Control Point write ignored")]
+            return ([.log("empty Control Point write ignored")], nil)
         }
-        let (result, status) = Self.apply(request.kind, to: &controlMode)
+        let applied = Self.apply(request.kind, bytes: bytes, to: &controlMode)
+        let (result, status, action) = (applied.result, applied.status, applied.action)
         var outputs: [Output] = []
         if controlPointSubscribers.contains(central) {
             outputs.append(.reply(central, [0x80, request.opCode, result.rawValue]))
@@ -108,38 +119,56 @@ struct VirtualTrainer {
         if let status, !statusSubscribers.isEmpty {
             outputs.append(.notify(characteristic: VirtualTrainerGATT.status, status))
         }
-        return outputs
+        return (outputs, action)
     }
 
-    /// The reply's result code and the Fitness Machine Status to send, if any.
+    /// The reply's result code, the Fitness Machine Status to send, and what
+    /// the Hub must get (§4.4 table). Request Control, Reset, Start and Stop
+    /// themselves never go to the Hub; their effect on the road does.
     private static func apply(
         _ request: ControlPointRequest.Kind,
+        bytes: [UInt8],
         to controlMode: inout ControlMode
-    ) -> (ResultCode, [UInt8]?) {
+    ) -> Applied {
         switch request {
         case .requestControl:
-            return (.success, nil)
+            return Applied(.success, nil, nil)
         case .reset:
             controlMode.reset()
-            return (.success, [0x01])
+            return Applied(.success, [0x01], .flatRoad)
         case .targetPower(let watts):
             let applied = watts > 0 ? min(watts, ControlMode.maxErgWatts) : 0
             controlMode.set(applied > 0 ? .erg(watts: applied) : .sim(.flatRoad))
-            return (.success, [0x08] + Wire.bytes(applied))
+            return Applied(.success, [0x08] + Wire.bytes(applied), applied > 0 ? .erg(applied) : .flatRoad)
         case .start:
+            let wasStopped = controlMode.stopped
             controlMode.start()
-            return (.success, [0x04])
+            return Applied(.success, [0x04], wasStopped ? controlMode.hubAction : nil)
         case .stop(let pause):
             controlMode.stop()
-            return (.success, [0x02, pause ? 0x02 : 0x01])
+            return Applied(.success, [0x02, pause ? 0x02 : 0x01], .flatRoad)
         case .simulation(let simulation):
-            controlMode.set(.sim(simulation))
-            return (.success, [0x12] + simulation.bytes)
+            controlMode.set(.sim(simulation), request: bytes)
+            return Applied(.success, [0x12] + simulation.bytes, controlMode.hubAction)
         case .notSupported:
-            return (.opCodeNotSupported, nil)
+            return Applied(.opCodeNotSupported, nil, nil)
         case .invalidParameter:
-            return (.invalidParameter, nil)
+            return Applied(.invalidParameter, nil, nil)
         }
+    }
+}
+
+/// What one Control Point command did: the reply's result code, the
+/// Fitness Machine Status to send, and what the Hub must get.
+private struct Applied {
+    let result: ResultCode
+    let status: [UInt8]?
+    let action: HubAction?
+
+    init(_ result: ResultCode, _ status: [UInt8]?, _ action: HubAction?) {
+        self.result = result
+        self.status = status
+        self.action = action
     }
 }
 

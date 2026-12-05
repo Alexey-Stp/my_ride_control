@@ -1,0 +1,4 @@
+{
+  // The official Swift extension: code completion, jump to definition and the test explorer for Core/.
+  "recommendations": ["swiftlang.swift-vscode"]
+}

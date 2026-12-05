@@ -5,6 +5,8 @@ import Foundation
 final class LogFile {
     private static let kept = 30
     private var handle: FileHandle?
+    /// This launch's log file.
+    private(set) var url: URL?
 
     init() {
         let files = FileManager.default
@@ -15,6 +17,7 @@ final class LogFile {
         let url = Self.unusedURL(in: documents, named: "ride-\(formatter.string(from: Date()))")
         files.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
+        self.url = url
         Self.prune(documents, keeping: url.lastPathComponent)
     }
 
@@ -25,6 +28,16 @@ final class LogFile {
     /// Writes one line straight away, so a crash loses nothing.
     func write(_ line: String) {
         try? handle?.write(contentsOf: Data((line + "\n").utf8))
+    }
+
+    /// The kept `ride-*.log` files, newest first, for "Share log" (§4.7).
+    static func recentURLs() -> [URL] {
+        let files = FileManager.default
+        guard let documents = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return [] }
+        return ((try? files.contentsOfDirectory(atPath: documents.path)) ?? [])
+            .filter { $0.hasPrefix("ride-") && $0.hasSuffix(".log") }
+            .sorted(by: >)
+            .map { documents.appendingPathComponent($0) }
     }
 
     /// `ride-….log`, or `ride-…-2.log` and up when two launches share a

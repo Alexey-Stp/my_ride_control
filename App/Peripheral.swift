@@ -9,6 +9,7 @@ import Foundation
 final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     private let onInput: @MainActor (Input) -> Void
     private let onNote: @MainActor (String) -> Void
+    private let onState: @MainActor (Bool) -> Void
     private var manager: CBPeripheralManager!
 
     private var serviceAdded = false
@@ -33,14 +34,33 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     private var statuses: [Data] = []
     private var latestBikeData: Data?
 
-    init(onInput: @escaping @MainActor (Input) -> Void, onNote: @escaping @MainActor (String) -> Void) {
+    init(
+        onInput: @escaping @MainActor (Input) -> Void,
+        onNote: @escaping @MainActor (String) -> Void,
+        onState: @escaping @MainActor (Bool) -> Void
+    ) {
         self.onInput = onInput
         self.onNote = onNote
+        self.onState = onState
         super.init()
         manager = CBPeripheralManager(delegate: self, queue: nil)
     }
 
     var isPoweredOn: Bool { manager.state == .poweredOn }
+
+    /// The subscriptions iOS holds on the published service. It outlives a
+    /// `bluetooth(isOn: false)` when only the central manager went off, and
+    /// so do the External App's subscriptions, which the core then dropped.
+    func keptSubscriptions() -> [(central: CentralID, characteristic: UUIDString)] {
+        guard serviceAdded else { return [] }
+        return [controlPoint, indoorBikeData, machineStatus].compactMap { $0 }.flatMap { characteristic in
+            (characteristic.subscribedCentrals ?? []).map { central in
+                let id = central.identifier.uuidString
+                centrals[id] = central
+                return (id, characteristic.uuid.uuidString)
+            }
+        }
+    }
 
     func carryOut(_ output: Output) {
         switch output {
@@ -60,8 +80,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             default: return
             }
             drain()
-        case .screen, .log:
-            break
+        case .scan, .connect, .cancel, .discoverAndSubscribe, .read, .write, .remember, .screen, .log, .wake:
+            break // Not the Virtual Trainer's.
         }
     }
 
@@ -150,7 +170,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             latestBikeData = nil
         }
         note("peripheral state \(peripheral.state.rawValue)")
-        input(.bluetooth(isOn: isOn))
+        // The Bridge sends `bluetooth` once the central is powered on too (§3.1).
+        MainActor.assumeIsolated { onState(isOn) }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
