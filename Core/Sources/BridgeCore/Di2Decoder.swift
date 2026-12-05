@@ -3,7 +3,7 @@
 /// changing is an event, and its high nibble says which.
 struct Di2Decoder {
     /// Ch.1 down, Ch.2 up, Ch.3 up, Ch.4 down (§5.4, channel to Shift).
-    private static let channelIsUp = [false, true, true, false]
+    private static let channelDirection: [ShiftDirection] = [.down, .up, .up, .down]
     /// Starting state when the first indication's counter is `0x20`.
     private static let idle: [UInt8] = [0xF0, 0xF0, 0xF0, 0xF0]
 
@@ -17,9 +17,9 @@ struct Di2Decoder {
         held = [false, false, false, false]
     }
 
-    /// The Shifts in one indication, `true` = up. Shorter than 5 bytes:
-    /// ignored, state untouched.
-    mutating func decode(_ indication: [UInt8]) -> [Bool] {
+    /// The Shifts in one indication. Shorter than 5 bytes: ignored, state
+    /// untouched.
+    mutating func decode(_ indication: [UInt8]) -> [ShiftDirection] {
         guard indication.count >= 5 else { return [] }
         let channels = Array(indication[1...4])
         let before: [UInt8]
@@ -33,10 +33,10 @@ struct Di2Decoder {
             held = channels.map { $0 >> 4 == 0x2 }
             return []
         }
-        var shifts: [Bool] = []
+        var shifts: [ShiftDirection] = []
         for channel in 0..<4 where channels[channel] != before[channel] {
-            if let isUp = event(on: channel, nibble: channels[channel] >> 4) {
-                shifts.append(isUp)
+            if let direction = event(on: channel, nibble: channels[channel] >> 4) {
+                shifts.append(direction)
             }
         }
         last = channels
@@ -45,15 +45,15 @@ struct Di2Decoder {
 
     /// Rules 4 and 5: `1`, `2` and `4` give one Shift, except a `1` while
     /// held; `2` sets held and `0` clears it.
-    private mutating func event(on channel: Int, nibble: UInt8) -> Bool? {
+    private mutating func event(on channel: Int, nibble: UInt8) -> ShiftDirection? {
         switch nibble {
         case 0x1:
-            return held[channel] ? nil : Self.channelIsUp[channel]
+            return held[channel] ? nil : Self.channelDirection[channel]
         case 0x2:
             held[channel] = true
-            return Self.channelIsUp[channel]
+            return Self.channelDirection[channel]
         case 0x4:
-            return Self.channelIsUp[channel]
+            return Self.channelDirection[channel]
         case 0x0:
             held[channel] = false
             return nil
@@ -64,15 +64,10 @@ struct Di2Decoder {
 }
 
 extension BridgeCore {
-    mutating func di2Ready() -> [Output] {
-        di2Decoder.reset()
-        return []
-    }
-
     /// Rule 6: every indication's raw bytes are logged.
     mutating func di2ValueChanged(characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
         guard characteristic == Di2GATT.dfly else { return [] }
         let shifts = di2Decoder.decode(bytes)
-        return [.log("Di2 " + hexString(bytes))] + shifts.flatMap { shift(up: $0, at: now) }
+        return [.log("Di2 " + hexString(bytes))] + shifts.flatMap { shift($0, at: now) }
     }
 }

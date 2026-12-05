@@ -8,7 +8,6 @@ public struct BridgeCore {
     // Internal, not private: each part's routing lives in an extension in
     // that part's own file.
     var bluetoothOn = false
-    var kept = Kept()
     var controlMode = ControlMode()
     var trainer = VirtualTrainer()
     var devices = Devices()
@@ -27,8 +26,8 @@ public struct BridgeCore {
         var outputs: [Output]
         switch input {
         case .started(let kept):
-            self.kept = kept
             devices = Devices(known: kept.known)
+            hub = HubLink(weights: kept.weights)
             outputs = []
         case .bluetooth(let isOn):
             outputs = bluetoothChanged(isOn: isOn)
@@ -49,12 +48,14 @@ public struct BridgeCore {
             outputs = deviceDisconnected(id)
         case .servicesFound(let id, let services):
             outputs = servicesFound(id, services, at: now)
+        case .subscriptionFailed(let id, _):
+            outputs = subscriptionFailed(id)
         case .valueRead(let id, let characteristic, let bytes):
             outputs = valueRead(id, characteristic: characteristic, bytes, at: now)
         case .forget(let kind):
             outputs = forget(kind)
         case .tapped(let isUp):
-            outputs = shift(up: isUp, at: now)
+            outputs = shift(ShiftDirection(isUp: isUp), at: now)
         case .valueChanged(let id, let characteristic, let bytes):
             outputs = deviceValueChanged(id, characteristic: characteristic, bytes, at: now)
         case .weightsChanged(let weights):
@@ -75,7 +76,7 @@ public struct BridgeCore {
             externalAppConnected: trainer.appConnected,
             command: controlMode.kept,
             stopped: controlMode.stopped,
-            gear: gear.gear,
+            gear: gear.number,
             gearFlashing: gear.flashing,
             hub: devices.status(.hub),
             click: devices.status(.click),
@@ -122,7 +123,7 @@ public struct BridgeCore {
         guard appWasConnected, !trainer.appConnected else { return [] }
         controlMode.reset()
         return [.advertise(true), .log("External App left: advertising again, flat road")]
-            + hub.send(.flatRoad, ratio: gear.ratio, weights: kept.weights, at: now)
+            + hub.send(.flatRoad, ratio: gear.ratio, at: now)
     }
 
     private mutating func appWrote(
@@ -136,6 +137,6 @@ public struct BridgeCore {
         }
         let (outputs, action) = trainer.write(bytes, from: central, to: &controlMode)
         guard let action else { return outputs }
-        return outputs + hub.send(action, ratio: gear.ratio, weights: kept.weights, at: now)
+        return outputs + hub.send(action, ratio: gear.ratio, at: now)
     }
 }

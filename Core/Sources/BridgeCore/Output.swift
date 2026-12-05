@@ -29,6 +29,9 @@ public enum Output: Equatable, Sendable {
     case screen(Screen)
     /// A free-text line for the BLE log.
     case log(String)
+    /// Feed an extra `tick` at this time, so something held until then (a
+    /// gear write, §4.3) goes out on time, not on the next 100 ms tick.
+    case wake(time: Int64)
 }
 
 /// One device's row on the ride screen (§4.7).
@@ -40,6 +43,9 @@ public enum DeviceStatus: Equatable, Sendable {
     case waiting
     /// Connected. The firmware revision arrives a moment after connecting.
     case connected(name: String?, firmware: String?)
+    /// A subscription was refused, so the device is cancelled and not asked
+    /// for again until the app is back on screen.
+    case subscriptionFailed
 }
 
 /// How the Bridge drives the Hub, picked each time it connects (§4.2).

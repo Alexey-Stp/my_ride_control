@@ -13,9 +13,15 @@ struct Devices {
     private var connected: Set<DeviceID> = []
     private var names: [DeviceID: String] = [:]
     private var firmware: [DeviceID: String] = [:]
-    /// Devices forgotten this launch. Forget means "not this one", so they
-    /// aren't picked again until the next launch.
+    /// Forget means "not this one", so a forgotten device isn't picked again
+    /// until Bluetooth goes off or the app relaunches.
     private var forgotten: Set<DeviceID> = []
+    /// Devices that refused a subscription on this connection; told before
+    /// their `servicesFound`.
+    private var refusing: Set<DeviceID> = []
+    /// Devices that refused a subscription: not connected again until the
+    /// app is back on screen, so a Di2 whose pairing is gone can't loop.
+    private var held: Set<DeviceID> = []
     /// Candidates that lacked their kind's service, so a fresh scan doesn't
     /// pick them again. Cleared when the kind is forgotten or Bluetooth goes off.
     private var rejected: [DeviceKind: Set<DeviceID>] = [:]
@@ -41,6 +47,7 @@ struct Devices {
 
     func status(_ kind: DeviceKind) -> DeviceStatus {
         guard radioOn else { return .searching }
+        if let id = known[kind], held.contains(id) { return .subscriptionFailed }
         if let id = known[kind] ?? candidates[kind], connected.contains(id) {
             return .connected(name: names[id], firmware: firmware[id])
         }
@@ -74,23 +81,14 @@ struct Devices {
         return nil
     }
 
-    /// The service a device must have to become the Known Device.
-    static func hasExpectedService(_ kind: DeviceKind, in services: [UUIDString]) -> Bool {
-        switch kind {
-        case .hub: services.contains(HubGATT.ftms)
-        case .click: services.contains(ZwiftGATT.service) || services.contains(ZwiftGATT.service16)
-        case .di2: services.contains(Di2GATT.service)
-        }
-    }
-
     // MARK: State changes
 
     /// Rule 2: the first match for a kind with no Known Device and no
-    /// candidate becomes the candidate. Returns its kind if it should connect.
+    /// candidate becomes the candidate. Returns whether to connect to it.
     mutating func discovered(_ id: DeviceID, name: String?, as kind: DeviceKind) -> Bool {
         if let name { names[id] = name }
         guard self.kind(of: id) == nil, known[kind] == nil, candidates[kind] == nil,
-              rejected[kind]?.contains(id) != true else { return false }
+              rejected[kind]?.contains(id) != true, !held.contains(id) else { return false }
         candidates[kind] = id
         pending.insert(id)
         return true
@@ -118,26 +116,48 @@ struct Devices {
         connected.remove(id)
     }
 
-    /// Firmware text from `2A26`: UTF-8 with NUL bytes and spaces trimmed;
-    /// `nil` when empty.
+    mutating func subscriptionFailed(_ id: DeviceID) {
+        guard kind(of: id) != nil else { return }
+        refusing.insert(id)
+    }
+
+    /// At `servicesFound`: whether a subscription was refused on this
+    /// connection. If so the device is held, and a candidate is dropped.
+    mutating func holdIfRefused(_ id: DeviceID, as kind: DeviceKind) -> Bool {
+        guard refusing.remove(id) != nil else { return false }
+        held.insert(id)
+        if candidates[kind] == id { candidates[kind] = nil }
+        pending.remove(id)
+        connected.remove(id)
+        return true
+    }
+
+    /// Firmware text from `2A26`.
     mutating func firmwareRead(_ id: DeviceID, _ bytes: [UInt8]) -> String? {
+        firmware[id] = Self.text(bytes)
+        return firmware[id]
+    }
+
+    /// Device Information text: UTF-8 with NUL bytes and spaces trimmed;
+    /// `nil` when empty.
+    static func text(_ bytes: [UInt8]) -> String? {
         // Core has no Foundation, so the lint rule's `String(bytes:encoding:)`
         // isn't available; invalid UTF-8 becomes U+FFFD, which is fine for display.
         // swiftlint:disable:next optional_data_string_conversion
         let text = String(decoding: bytes, as: UTF8.self)
-        let trimmed = String(text.drop(while: Self.isPadding).reversed().drop(while: Self.isPadding).reversed())
-        firmware[id] = trimmed.isEmpty ? nil : trimmed
-        return firmware[id]
+        let trimmed = String(text.drop(while: isPadding).reversed().drop(while: isPadding).reversed())
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func isPadding(_ character: Character) -> Bool {
         character == "\u{0}" || character == " "
     }
 
-    /// Rule 4: a Known Device asks to connect again at once; a candidate is
-    /// dropped. Returns whether to send `connect`.
+    /// Rule 4: a Known Device asks to connect again at once, unless it's
+    /// held; a candidate is dropped. Returns whether to send `connect`.
     mutating func disconnected(_ id: DeviceID) -> Bool {
         connected.remove(id)
+        refusing.remove(id)
         firmware[id] = nil
         guard let kind = kind(of: id) else { return false }
         if candidates[kind] == id {
@@ -145,17 +165,18 @@ struct Devices {
             pending.remove(id)
             return false
         }
-        guard radioOn else { return false }
+        guard radioOn, !held.contains(id) else { return false }
         pending.insert(id)
         return true
     }
 
     /// Rule 5. Returns the Known Device to cancel, if any. It stays
-    /// forgotten until the next launch.
+    /// forgotten until Bluetooth goes off or the next launch.
     mutating func forget(_ kind: DeviceKind) -> DeviceID? {
         guard let id = known[kind] else { return nil }
         known[kind] = nil
         forgotten.insert(id)
+        held.remove(id)
         rejected[kind] = nil
         pending.remove(id)
         connected.remove(id)
@@ -163,7 +184,8 @@ struct Devices {
         return id
     }
 
-    /// Rule 6: iOS drops every connection, pending request and scan.
+    /// Rule 6: iOS drops every connection, pending request and scan. Turning
+    /// Bluetooth off and on is also how the rider undoes a Forget.
     /// Returns the kinds that were connected.
     mutating func bluetoothOff() -> [DeviceKind] {
         let lost = DeviceKind.allCases.filter { isConnected($0) }
@@ -171,6 +193,8 @@ struct Devices {
         scanning = false
         candidates = [:]
         rejected = [:]
+        forgotten = []
+        refusing = []
         pending = []
         connected = []
         firmware = [:]
@@ -178,9 +202,11 @@ struct Devices {
     }
 
     /// Rules 1 and 7: a connection request for each Known Device not
-    /// connected or pending, then a scan if a kind is missing.
+    /// connected or pending, then a scan if a kind is missing. Sent again on
+    /// every return to the foreground, which ends any hold.
     mutating func bluetoothOn() -> [Output] {
         radioOn = true
+        held = []
         var outputs: [Output] = []
         for kind in DeviceKind.allCases {
             guard let id = known[kind], !connected.contains(id), !pending.contains(id) else { continue }
@@ -220,7 +246,7 @@ extension BridgeCore {
         switch Devices.recognise(name: name, services: services, manufacturerData: manufacturerData) {
         case .device(let kind):
             guard !devices.isForgotten(id) else {
-                return [.log("\(kind.rawValue) \(id) forgotten: ignored until relaunch")]
+                return [.log("\(kind.rawValue) \(id) forgotten: ignored until Bluetooth restarts or relaunch")]
             }
             return devices.discovered(id, name: name, as: kind) ? [.connect(id)] : []
         case .ignored(let reason):
@@ -235,33 +261,62 @@ extension BridgeCore {
             return [.cancel(id), .log("connected to unknown \(id); cancelled")]
         }
         devices.connected(id)
+        // Decoder rule 1 (§5.3, §5.4): the first frame of each connection only sets the state.
+        switch kind {
+        case .click: clickDecoder.reset()
+        case .di2: di2Decoder.reset()
+        case .hub: break
+        }
         return [.discoverAndSubscribe(id, kind: kind)]
     }
 
-    /// Rule 3: remember, the kind's own setup, the firmware read, then stop
-    /// scanning if every kind is known.
+    mutating func subscriptionFailed(_ id: DeviceID) -> [Output] {
+        devices.subscriptionFailed(id)
+        return []
+    }
+
+    /// Rule 3: remember, the kind's own setup, the Device Information reads,
+    /// then stop scanning if every kind is known. A refused subscription
+    /// cancels instead, and holds the device until the app is back on screen.
     mutating func servicesFound(_ id: DeviceID, _ services: [UUIDString], at now: Int64) -> [Output] {
         guard let kind = devices.kind(of: id) else { return [] }
         let isKnown = devices.known[kind] == id
-        guard isKnown || Devices.hasExpectedService(kind, in: services) else {
+        guard !devices.holdIfRefused(id, as: kind) else {
+            let note = Output.log("\(kind.rawValue) \(id): subscription failed; held until the app is back on screen")
+            return [.cancel(id), note] + (isKnown ? [] : devices.restartScan())
+        }
+        guard isKnown || kind.hasExpectedService(in: services) else {
             devices.reject(id, as: kind)
             let note = Output.log("\(kind.rawValue) candidate \(id) lacks its service; cancelled")
             return [.cancel(id), note] + devices.restartScan()
         }
         var outputs: [Output] = devices.remember(id, as: kind) ? [.remember(kind, id)] : []
-        outputs += deviceReady(kind, id, services: services)
+        switch kind {
+        case .hub: hub.servicesFound(id, services)
+        case .click: outputs.append(ClickDecoder.handshakeWrite(id))
+        case .di2: break
+        }
         if services.contains(DeviceInformation.service) {
             outputs.append(.read(id, characteristic: DeviceInformation.firmwareRevision))
-        } else {
-            outputs += firmwareKnown(kind, nil, at: now)
+            if kind == .hub { outputs.append(.read(id, characteristic: DeviceInformation.modelNumber)) }
+        } else if kind == .hub {
+            outputs += hubFirmwareKnown(nil, at: now)
         }
         return outputs + devices.updateScan()
     }
 
     mutating func valueRead(_ id: DeviceID, characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
-        guard characteristic == DeviceInformation.firmwareRevision, let kind = devices.kind(of: id) else { return [] }
-        let firmware = devices.firmwareRead(id, bytes)
-        return firmwareKnown(kind, firmware, at: now)
+        guard let kind = devices.kind(of: id) else { return [] }
+        switch characteristic {
+        case DeviceInformation.firmwareRevision:
+            let firmware = devices.firmwareRead(id, bytes)
+            return kind == .hub ? hubFirmwareKnown(firmware, at: now) : []
+        case DeviceInformation.modelNumber:
+            // Logged only (§5.2).
+            return Devices.text(bytes).map { [.log("\(kind.rawValue) \(id) model number \($0)")] } ?? []
+        default:
+            return []
+        }
     }
 
     mutating func deviceDisconnected(_ id: DeviceID) -> [Output] {
@@ -284,15 +339,6 @@ extension BridgeCore {
 
     // MARK: Per-kind hooks
 
-    /// The kind's expected service is found: its own setup goes here.
-    mutating func deviceReady(_ kind: DeviceKind, _ id: DeviceID, services: [UUIDString]) -> [Output] {
-        switch kind {
-        case .click: clickReady(id)
-        case .di2: di2Ready()
-        case .hub: hubReady(id, services: services)
-        }
-    }
-
     /// A notification or indication from a Known Device, to its kind's part.
     mutating func deviceValueChanged(
         _ id: DeviceID,
@@ -308,19 +354,9 @@ extension BridgeCore {
         }
     }
 
-    /// The firmware revision is read, or known to be missing (`nil`).
-    mutating func firmwareKnown(_ kind: DeviceKind, _ firmware: String?, at now: Int64) -> [Output] {
-        switch kind {
-        case .hub: hubFirmwareKnown(firmware, at: now)
-        case .click, .di2: []
-        }
-    }
-
-    /// A Known Device dropped, or was forgotten.
+    /// A Known Device dropped, or was forgotten. Only the Hub's part keeps
+    /// anything about the link; each Shifter's decoder resets at its next connect.
     mutating func deviceLost(_ kind: DeviceKind) -> [Output] {
-        switch kind {
-        case .hub: hubLost()
-        case .click, .di2: []
-        }
+        kind == .hub ? hubLost() : []
     }
 }

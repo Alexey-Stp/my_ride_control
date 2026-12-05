@@ -55,13 +55,10 @@ final class Bridge: ObservableObject {
         feed(.tapped(up: isUp))
     }
 
-    /// Saves the weights, then tells the core if they changed (§4.3).
+    /// Saves the weights and tells the core, which ignores unchanged ones (§4.3).
     func setWeights(_ weights: Weights) {
-        let changed = weights != settings.weights
         settings.setWeights(weights)
-        if changed {
-            feed(.weightsChanged(weights))
-        }
+        feed(.weightsChanged(weights))
     }
 
     /// Settings' Forget button. The core answers with `remember(kind, nil)`.
@@ -105,7 +102,19 @@ final class Bridge: ObservableObject {
             central.carryOut(output)
         case .remember(let kind, let id):
             settings.remember(kind, id)
+        case .wake(let time):
+            wake(at: time)
         }
+    }
+
+    /// One extra tick at `time`, so a held gear write goes out on time
+    /// rather than on the next 100 ms tick (§4.3).
+    private func wake(at time: Int64) {
+        let delay = TimeInterval(max(0, time - now)) / 1000
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.feed(.tick) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// App-layer events that aren't inputs, such as CoreBluetooth errors.

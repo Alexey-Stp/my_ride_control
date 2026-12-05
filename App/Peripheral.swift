@@ -66,7 +66,7 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             default: return
             }
             drain()
-        default:
+        case .scan, .connect, .cancel, .discoverAndSubscribe, .read, .write, .remember, .screen, .log, .wake:
             break // Not the Virtual Trainer's.
         }
     }

@@ -255,6 +255,13 @@ struct HubControlTests {
         #expect(out.deviceWrites == [ftms([0x00]), ftms(fivePercentFTMS)])
     }
 
+    @Test("Gears off: the External App's 0x11 goes to the Hub unchanged, even without Cw")
+    func gearsOffSimUnchanged() {
+        var session = gearsOffHub()
+        let short: [UInt8] = [0x11, 0x00, 0x00, 0xF4, 0x01, 0x28]
+        #expect(session.write(short).deviceWrites == [ftms(short)])
+    }
+
     @Test("A late Control Not Permitted for an ERG that native SIM replaced resends nothing")
     func lateRefusalAfterNativeSim() {
         var session = nativeHub()

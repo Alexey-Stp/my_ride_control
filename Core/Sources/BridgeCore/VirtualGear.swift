@@ -1,3 +1,15 @@
+/// Which way a Shift goes; up is a harder gear.
+enum ShiftDirection {
+    // `up` is the word on the Click and the on-screen button.
+    // swiftlint:disable:next identifier_name
+    case up
+    case down
+
+    init(isUp: Bool) {
+        self = isUp ? .up : .down
+    }
+}
+
 /// The Virtual Gear: Zwift's 24 ratios, starting at gear 12 on every launch,
 /// with no wrap past gear 1 or 24 (§4.3, §5.2 gear table).
 struct VirtualGear {
@@ -10,21 +22,22 @@ struct VirtualGear {
     ]
     static let flashMilliseconds: Int64 = 500
 
-    private(set) var gear = 12
+    /// 1–24.
+    private(set) var number = 12
     private var flashUntil: Int64?
 
-    var ratio: UInt32 { Self.ratios[gear - 1] }
+    var ratio: UInt32 { Self.ratios[number - 1] }
     var flashing: Bool { flashUntil != nil }
 
     /// One Shift. A Shift past gear 1 or 24 is dropped and starts a 500 ms
     /// flash; returns whether the gear changed.
-    mutating func shift(up isUp: Bool, at now: Int64) -> Bool {
-        let next = gear + (isUp ? 1 : -1)
+    mutating func shift(_ direction: ShiftDirection, at now: Int64) -> Bool {
+        let next = number + (direction == .up ? 1 : -1)
         guard (1...Self.ratios.count).contains(next) else {
             flashUntil = now + Self.flashMilliseconds
             return false
         }
-        gear = next
+        number = next
         return true
     }
 
@@ -38,10 +51,10 @@ struct VirtualGear {
 extension BridgeCore {
     /// Every Shift, from the Click, the Di2 or the on-screen buttons, comes
     /// through here (§4.3).
-    mutating func shift(up isUp: Bool, at now: Int64) -> [Output] {
+    mutating func shift(_ direction: ShiftDirection, at now: Int64) -> [Output] {
         guard !hub.isGearsOff else { return [.log("Gears off: Shift ignored")] }
-        guard gear.shift(up: isUp, at: now) else {
-            return [.log("Shift \(isUp ? "up" : "down") past gear \(gear.gear) dropped")]
+        guard gear.shift(direction, at: now) else {
+            return [.log("Shift \(direction) past gear \(gear.number) dropped")]
         }
         return hub.shifted(ratio: gear.ratio, at: now)
     }

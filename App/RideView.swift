@@ -79,9 +79,9 @@ struct RideView: View {
                 .foregroundStyle(.red)
         }
         Divider()
-        row("Hub", device(screen.hub, asleep: "Lost, waiting"))
-        row("Click", device(screen.click, asleep: "Lost, waiting"))
-        row("Di2", device(screen.di2, asleep: "Di2 asleep: press a button"))
+        row(DeviceKind.hub.title, device(screen.hub, waitingText: "Lost, waiting"))
+        row(DeviceKind.click.title, device(screen.click, waitingText: "Lost, waiting"))
+        row(DeviceKind.di2.title, device(screen.di2, waitingText: "Di2 asleep: press a button"))
         row("External App", externalApp(screen))
     }
 
@@ -123,12 +123,15 @@ struct RideView: View {
         }
     }
 
-    private func device(_ status: DeviceStatus, asleep waiting: String) -> String {
+    /// `waitingText` is what a Known Device with a pending connection shows.
+    private func device(_ status: DeviceStatus, waitingText: String) -> String {
         switch status {
         case .searching:
             return "Searching"
         case .waiting:
-            return waiting
+            return waitingText
+        case .subscriptionFailed:
+            return "Couldn't subscribe: leave the app and come back to retry"
         case .connected(let name, let firmware):
             return (["Connected"] + [name, firmware].compactMap { $0 }).joined(separator: " · ")
         }

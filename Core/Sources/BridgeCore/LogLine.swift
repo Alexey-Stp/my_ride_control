@@ -47,6 +47,8 @@ public enum LogLine {
         case "disconnected" where fields.count == 1: return .disconnected(String(fields[0]))
         case "servicesFound" where !fields.isEmpty:
             return .servicesFound(String(fields[0]), fields.dropFirst().map(String.init))
+        case "subscriptionFailed" where fields.count == 2:
+            return .subscriptionFailed(String(fields[0]), characteristic: String(fields[1]))
         case "valueRead" where fields.count >= 2:
             guard let bytes = parseBytes(fields.dropFirst(2)) else { return nil }
             return .valueRead(String(fields[0]), characteristic: String(fields[1]), bytes)
@@ -134,6 +136,8 @@ public enum LogLine {
             return "disconnected \(id)"
         case .servicesFound(let id, let services):
             return words(["servicesFound", id] + services)
+        case .subscriptionFailed(let id, let characteristic):
+            return "subscriptionFailed \(id) \(characteristic)"
         case .valueRead(let id, let characteristic, let bytes):
             return words(["valueRead", id, characteristic, hexString(bytes)])
         case .valueChanged(let id, let characteristic, let bytes):
@@ -183,6 +187,8 @@ public enum LogLine {
             return describe(screen)
         case .log(let text):
             return "log \"\(text)\""
+        case .wake(let time):
+            return "wake \(time)"
         }
     }
 
@@ -234,6 +240,7 @@ public enum LogLine {
         switch status {
         case .searching: "searching"
         case .waiting: "waiting"
+        case .subscriptionFailed: "failed"
         case .connected(_, let firmware): firmware.map { "connected:" + $0 } ?? "connected"
         }
     }

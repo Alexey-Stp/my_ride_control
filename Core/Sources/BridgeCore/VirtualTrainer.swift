@@ -108,7 +108,7 @@ struct VirtualTrainer {
         guard let request = ControlPointRequest(bytes) else {
             return ([.log("empty Control Point write ignored")], nil)
         }
-        let applied = Self.apply(request.kind, to: &controlMode)
+        let applied = Self.apply(request.kind, bytes: bytes, to: &controlMode)
         let (result, status, action) = (applied.result, applied.status, applied.action)
         var outputs: [Output] = []
         if controlPointSubscribers.contains(central) {
@@ -127,6 +127,7 @@ struct VirtualTrainer {
     /// themselves never go to the Hub; their effect on the road does.
     private static func apply(
         _ request: ControlPointRequest.Kind,
+        bytes: [UInt8],
         to controlMode: inout ControlMode
     ) -> Applied {
         switch request {
@@ -148,7 +149,7 @@ struct VirtualTrainer {
             return Applied(.success, [0x02, pause ? 0x02 : 0x01], .flatRoad)
         case .simulation(let simulation):
             controlMode.set(.sim(simulation))
-            return Applied(.success, [0x12] + simulation.bytes, .sim(simulation))
+            return Applied(.success, [0x12] + simulation.bytes, .sim(simulation, request: bytes))
         case .notSupported:
             return Applied(.opCodeNotSupported, nil, nil)
         case .invalidParameter:

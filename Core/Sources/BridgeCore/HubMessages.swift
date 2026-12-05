@@ -32,38 +32,10 @@ enum HubIndoorBikeData {
     }
 }
 
-extension BridgeCore {
-    /// A notification or indication from the Hub, by characteristic.
-    mutating func hubValueChanged(characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
-        switch characteristic {
-        case HubGATT.controlPoint:
-            return hub.controlPointAnswer(bytes)
-        case ZwiftGATT.syncTX, ZwiftGATT.async:
-            // 0x3C is the read-back reply; RideOn replies and 0x03 riding data are only logged.
-            return bytes.first == 0x3C ? hub.readBackReply(bytes) : []
-        case HubGATT.indoorBikeData:
-            guard let data = HubIndoorBikeData.parse(bytes, keeping: trainer.rideData) else {
-                return [.log("Hub Indoor Bike Data too short: dropped")]
-            }
-            trainer.update(data)
-            return []
-        default:
-            return []
-        }
-    }
-
-    /// The Hub dropped or was forgotten: the Virtual Trainer sends zeros.
-    mutating func hubLost() -> [Output] {
-        trainer.update(RideData())
-        hub.lost()
-        return []
-    }
-}
-
 /// The Hub's native messages (§5.2): a type byte, then a proto2 message.
 /// Every one goes to `ZwiftGATT.syncRX` without response.
 enum NativeMessage {
-    static let handshake: [UInt8] = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E, 0x02, 0x01]
+    static let handshake: [UInt8] = ZwiftGATT.rideOn + [0x02, 0x01]
     static let initMessage: [UInt8] = [0x41, 0x08, 0x05]
     /// Grade only, 0 %: the Hub ignores gears until it has a native grade.
     static let flatGrade: [UInt8] = [0x04, 0x22, 0x02, 0x10, 0x00]

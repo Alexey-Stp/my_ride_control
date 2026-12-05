@@ -10,6 +10,8 @@ public enum ZwiftGATT {
     public static let syncRX: UUIDString = "00000003-19CA-4651-86E5-FA29DCDD09D1"
     /// Indicate: the RideOn reply and read-back replies.
     public static let syncTX: UUIDString = "00000004-19CA-4651-86E5-FA29DCDD09D1"
+    /// "RideOn" in ASCII: the start of the Hub's and the Click's handshakes.
+    static let rideOn: [UInt8] = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E]
 }
 
 /// The Hub's FTMS characteristics the Bridge uses (§5.2).
@@ -26,10 +28,12 @@ public enum Di2GATT {
     public static let dfly: UUIDString = "00002AC2-5348-494D-414E-4F5F424C4500"
 }
 
-/// Device Information: the firmware revision of each device (§4.1 rule 8).
+/// Device Information: the firmware revision of each device (§4.1 rule 8),
+/// and the Hub's model number, which is only logged (§5.2).
 public enum DeviceInformation {
     public static let service: UUIDString = "180A"
     public static let firmwareRevision: UUIDString = "2A26"
+    public static let modelNumber: UUIDString = "2A24"
 }
 
 public extension DeviceKind {
@@ -41,6 +45,15 @@ public extension DeviceKind {
         case .hub: [ZwiftGATT.async, ZwiftGATT.syncTX, HubGATT.indoorBikeData, HubGATT.controlPoint]
         case .click: [ZwiftGATT.async, ZwiftGATT.syncTX]
         case .di2: [Di2GATT.dfly]
+        }
+    }
+
+    /// The service a device must have to become the Known Device.
+    func hasExpectedService(in services: [UUIDString]) -> Bool {
+        switch self {
+        case .hub: services.contains(HubGATT.ftms)
+        case .click: services.contains(ZwiftGATT.service) || services.contains(ZwiftGATT.service16)
+        case .di2: services.contains(Di2GATT.service)
         }
     }
 }

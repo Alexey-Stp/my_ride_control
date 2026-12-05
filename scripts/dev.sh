@@ -15,7 +15,8 @@
 #   test-linux       Core tests in Docker on the Swift version CI uses, which is older than Xcode's
 #   lint             SwiftLint --strict, as CI runs it
 #   check            unsigned build for any iPhone with warnings as errors, as CI runs it
-#   verify           test, test-linux (when Docker is running), lint and check: what CI runs on a pull request
+#   guards           the CI guard scripts: no imports in Core, no entitlements, Info.plist keys
+#   verify           test, test-linux (when Docker is running), lint, guards and check: what CI runs on a pull request
 #   generate         xcodegen generate (also run by every build, cached)
 #   clean            remove DerivedData/
 #
@@ -188,6 +189,16 @@ cmd_lint() {
     say "No violations"
 }
 
+# The CI guard scripts. Info.plist is written by xcodegen, so it's generated first.
+cmd_guards() {
+    generate
+    say "Guards"
+    bash scripts/check-core-imports.sh
+    bash scripts/check-no-entitlements.sh
+    bash scripts/check-info-plist.sh App/Info.plist
+    say "Guards passed"
+}
+
 cmd_check() {
     generate
     say "Unsigned build, warnings as errors"
@@ -213,11 +224,13 @@ case "$command" in
     test) cmd_test "${1:-}" ;;
     lint) cmd_lint ;;
     check) cmd_check ;;
+    guards) cmd_guards ;;
     test-linux) cmd_test_linux ;;
     verify)
         cmd_test
         if docker info >/dev/null 2>&1; then cmd_test_linux; else echo "note: Docker isn't running; skipped test-linux" >&2; fi
         cmd_lint
+        cmd_guards
         cmd_check
         ;;
     generate) generate && say "Project generated" ;;

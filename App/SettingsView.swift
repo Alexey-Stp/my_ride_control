@@ -54,7 +54,7 @@ struct SettingsView: View {
         Section("Known Devices") {
             ForEach(DeviceKind.allCases, id: \.self) { kind in
                 HStack {
-                    Text(Self.title(kind))
+                    Text(kind.title)
                     Spacer()
                     Button("Forget", role: .destructive) {
                         bridge.forget(kind)
@@ -121,14 +121,6 @@ struct SettingsView: View {
     private func save() {
         guard let weights = newWeights else { return }
         bridge.setWeights(weights)
-    }
-
-    private static func title(_ kind: DeviceKind) -> String {
-        switch kind {
-        case .hub: "Hub"
-        case .click: "Click"
-        case .di2: "Di2"
-        }
     }
 
     /// Accepts either decimal separator: "72.5" or "72,5".

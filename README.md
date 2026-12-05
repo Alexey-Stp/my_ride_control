@@ -14,6 +14,6 @@ Status: built; on-device checks in progress (SPEC §7). Terms are defined in [GL
 | iPhone: Copy logs | Copies the app's `ride-*.log` files into `device-logs/` (git-ignored) |
 | Core: Tests | `swift test` with warnings as errors |
 | Core: Tests on Linux (as CI) | The same tests in Docker on CI's older Swift |
-| Check: Everything CI runs | Tests, SwiftLint and the unsigned build |
+| Check: Everything CI runs | Tests (and the Linux tests when Docker is running), SwiftLint, the guard scripts and the unsigned build |
 
 The first run needs `Local.xcconfig` (copy `Local.xcconfig.example`) and the iPhone unlocked and trusting the Mac. With a free Apple ID the app stops opening after 7 days; run **iPhone: Run** again to re-sign it.

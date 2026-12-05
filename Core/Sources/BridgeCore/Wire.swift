@@ -27,6 +27,9 @@ public func hexString(_ bytes: [UInt8]) -> String {
 }
 
 /// One protobuf field's value, by wire type (§5.2, §5.3).
+/// A proto2 message's fields in wire order; a number may repeat.
+typealias ProtoFields = [(number: Int, value: ProtoValue)]
+
 enum ProtoValue: Equatable {
     case varint(UInt64)
     case bytes([UInt8])
@@ -56,8 +59,8 @@ extension Wire {
 
     /// Each top-level field, in order. `nil` for a truncated message, an
     /// over-long varint or a wire type protobuf doesn't define.
-    static func protoFields(_ bytes: ArraySlice<UInt8>) -> [(number: Int, value: ProtoValue)]? {
-        var fields: [(number: Int, value: ProtoValue)] = []
+    static func protoFields(_ bytes: ArraySlice<UInt8>) -> ProtoFields? {
+        var fields: ProtoFields = []
         var index = bytes.startIndex
         while index < bytes.endIndex {
             guard let key = readVarint(bytes, at: &index) else { return nil }
@@ -88,7 +91,7 @@ extension Wire {
     }
 
     /// The first varint field with this number, if any.
-    static func varintField(_ number: Int, in fields: [(number: Int, value: ProtoValue)]) -> UInt64? {
+    static func varintField(_ number: Int, in fields: ProtoFields) -> UInt64? {
         for field in fields where field.number == number {
             if case .varint(let value) = field.value { return value }
         }
@@ -96,7 +99,7 @@ extension Wire {
     }
 
     /// The first length-delimited field with this number, if any.
-    static func bytesField(_ number: Int, in fields: [(number: Int, value: ProtoValue)]) -> [UInt8]? {
+    static func bytesField(_ number: Int, in fields: ProtoFields) -> [UInt8]? {
         for field in fields where field.number == number {
             if case .bytes(let value) = field.value { return value }
         }

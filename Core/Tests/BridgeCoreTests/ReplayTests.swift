@@ -46,7 +46,8 @@ struct ReplayTests {
         let inputs = ride.lines.filter { $0.contains(" IN  ") }
         let kinds = Set(inputs.compactMap { $0.split(separator: " ").dropFirst(2).first })
         #expect(kinds == [
-            "started", "bluetooth", "discovered", "connected", "disconnected", "servicesFound", "valueRead",
+            "started", "bluetooth", "discovered", "connected", "disconnected", "servicesFound",
+            "subscriptionFailed", "valueRead",
             "valueChanged", "appSubscribed", "appUnsubscribed", "appWrote", "tapped", "weightsChanged",
             "forget", "tick"
         ])
@@ -134,8 +135,9 @@ private struct RideLog {
         ticks(8)
     }
 
-    /// New weights, the Hub drops and comes back, the Click is forgotten,
-    /// Bluetooth goes off and on, and the External App leaves.
+    /// New weights, the Hub drops and comes back, the Di2 comes back
+    /// refusing its subscription, the Click is forgotten, Bluetooth goes off
+    /// and on, and the External App leaves.
     mutating func dropsAndForgets() {
         feed(.weightsChanged(Weights(riderKgX100: 7000, bikeKgX100: 900)), after: 2000)
         ticks(3)
@@ -143,6 +145,11 @@ private struct RideLog {
         ticks(3)
         hubAnswers()
         ticks(3)
+        feed(.disconnected(di2ID), after: 2000)
+        feed(.connected(di2ID), after: 300)
+        feed(.subscriptionFailed(di2ID, characteristic: Di2GATT.dfly), after: 40)
+        feed(.servicesFound(di2ID, [Di2GATT.service]), after: 10)
+        feed(.disconnected(di2ID), after: 30)
         feed(.forget(.click), after: 2000)
         feed(.bluetooth(isOn: false), after: 2000)
         feed(.bluetooth(isOn: true), after: 3000)
@@ -154,5 +161,6 @@ private struct RideLog {
         feed(.connected(hubID), after: 300)
         feed(.servicesFound(hubID, [HubGATT.ftms, DeviceInformation.service, ZwiftGATT.service]), after: 40)
         feed(.valueRead(hubID, characteristic: firmware, Array("5.2.2".utf8)), after: 40)
+        feed(.valueRead(hubID, characteristic: DeviceInformation.modelNumber, Array("06".utf8)), after: 20)
     }
 }

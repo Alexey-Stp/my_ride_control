@@ -71,6 +71,7 @@ struct LogLineTests {
         .discovered(hubID, name: "Two\nlines\r\nand\rCR", services: ["1826"], manufacturerData: []),
         .connected(hubID),
         .disconnected(hubID),
+        .subscriptionFailed(di2ID, characteristic: Di2GATT.dfly),
         .servicesFound(hubID, ["1826", ZwiftGATT.service]),
         .valueRead(hubID, characteristic: "2A26", [0x35, 0x2E, 0x32, 0x2E, 0x32]),
         .valueRead(hubID, characteristic: "2A26", []),

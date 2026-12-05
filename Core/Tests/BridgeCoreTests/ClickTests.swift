@@ -77,6 +77,15 @@ struct ClickTests {
         #expect(press(plus, on: &session) == 13)
     }
 
+    @Test("Rule 5: a frame between the reconnect and the handshake only sets the starting state")
+    func frameBeforeServicesFound() {
+        var session = connected()
+        press(idle, on: &session)
+        session.send(.disconnected(clickID))
+        session.send(.connected(clickID))
+        #expect(press(plus, on: &session) == 12)
+    }
+
     @Test("Only frames on Async Shift")
     func onlyAsyncShifts() {
         var session = connected()

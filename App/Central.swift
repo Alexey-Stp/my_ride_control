@@ -28,11 +28,15 @@ final class Central: NSObject {
         let kind: DeviceKind
         var servicesLeft = 0
         var subscriptionsLeft = 0
-        var subscriptionFailed = false
     }
     fileprivate var discoveries: [DeviceID: Discovery] = [:]
-    /// `read` outputs not answered yet, so their value arrives as `valueRead`.
-    fileprivate var pendingReads: Set<String> = []
+
+    /// A `read` output not answered yet, so its value arrives as `valueRead`.
+    fileprivate struct PendingRead: Hashable {
+        let id: DeviceID
+        let characteristic: UUIDString
+    }
+    fileprivate var pendingReads: Set<PendingRead> = []
 
     /// One FIFO per peripheral, so writes keep their order (§5.2: the
     /// connect sequence must arrive in order).
@@ -80,7 +84,7 @@ final class Central: NSObject {
             let write = Write(characteristic: characteristic, value: Data(bytes), withResponse: withResponse)
             writeQueues[id, default: []].append(write)
             drain(id)
-        default:
+        case .publishVirtualTrainer, .advertise, .reply, .notify, .remember, .screen, .log, .wake:
             break // Not the central's.
         }
     }
@@ -132,7 +136,7 @@ final class Central: NSObject {
     fileprivate func forgetProgress(_ id: DeviceID) {
         discoveries[id] = nil
         writeQueues[id] = nil
-        pendingReads = pendingReads.filter { !$0.hasPrefix(id + "|") }
+        pendingReads = pendingReads.filter { $0.id != id }
     }
 
     // MARK: - Discovery and subscriptions
@@ -182,7 +186,7 @@ final class Central: NSObject {
             input(.valueRead(id, characteristic: uuid, []))
             return
         }
-        pendingReads.insert(id + "|" + uuid)
+        pendingReads.insert(PendingRead(id: id, characteristic: uuid))
         peripheral.readValue(for: characteristic)
     }
 
@@ -320,30 +324,22 @@ extension Central: CBPeripheralDelegate {
         error: Error?
     ) {
         let id = peripheral.identifier.uuidString
-        if let error { note("\(id) subscribe to \(characteristic.uuid.uuidString): \(error.localizedDescription)") }
+        let uuid = characteristic.uuid.uuidString
+        if let error { note("\(id) subscribe to \(uuid): \(error.localizedDescription)") }
         guard var discovery = discoveries[id] else { return }
-        if error != nil { discovery.subscriptionFailed = true }
+        // What a refused subscription means (a Di2 whose pairing is gone,
+        // say) is the core's call; it answers at `servicesFound`.
+        if error != nil { input(.subscriptionFailed(id, characteristic: uuid)) }
         discovery.subscriptionsLeft -= 1
         discoveries[id] = discovery
-        guard discovery.subscriptionsLeft <= 0 else { return }
-        if discovery.subscriptionFailed {
-            // Without its notifications the device can't work (a cancelled
-            // Di2 pairing, say), so it mustn't show as Connected. Disconnect:
-            // the core sees `disconnected` and reconnects a Known Device or
-            // scans afresh for a candidate, which retries the subscription.
-            discoveries[id] = nil
-            note("\(id) disconnected: a subscription failed")
-            manager.cancelPeripheralConnection(peripheral)
-        } else {
-            finishDiscovery(peripheral)
-        }
+        if discovery.subscriptionsLeft <= 0 { finishDiscovery(peripheral) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         let id = peripheral.identifier.uuidString
         let uuid = characteristic.uuid.uuidString
         let bytes = error == nil ? [UInt8](characteristic.value ?? Data()) : []
-        if pendingReads.remove(id + "|" + uuid) != nil {
+        if pendingReads.remove(PendingRead(id: id, characteristic: uuid)) != nil {
             input(.valueRead(id, characteristic: uuid, bytes))
         } else if let error {
             note("\(id) value of \(uuid): \(error.localizedDescription)")

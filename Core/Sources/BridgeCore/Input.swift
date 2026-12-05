@@ -57,6 +57,9 @@ public enum Input: Equatable, Sendable {
     /// Every service and characteristic is discovered and every subscription
     /// the kind asks for (`DeviceKind.subscriptions`) has answered.
     case servicesFound(DeviceID, [UUIDString])
+    /// A subscription the kind asks for was refused, as a Di2 does when its
+    /// pairing is gone. Sent before that device's `servicesFound`.
+    case subscriptionFailed(DeviceID, characteristic: UUIDString)
     /// The answer to a `read`. Empty when the read failed or the
     /// characteristic doesn't exist.
     case valueRead(DeviceID, characteristic: UUIDString, [UInt8])

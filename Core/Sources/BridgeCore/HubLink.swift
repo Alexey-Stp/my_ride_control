@@ -3,7 +3,9 @@
 enum HubAction: Equatable {
     case flatRoad
     case erg(Int16)
-    case sim(Simulation)
+    /// With the External App's own `0x11` bytes when it sent one, which
+    /// gears off forwards unchanged (§4.4).
+    case sim(Simulation, request: [UInt8]? = nil)
 
     init(_ command: Command) {
         switch command {
@@ -48,8 +50,14 @@ struct HubLink {
     /// The ratio the pending read-back asks about; a newer gear write voids it.
     private var readBackFor: UInt32?
     private(set) var readBack: ReadBack?
+    /// The rider's and the bike's weight, as PhysicalParam sends them.
+    private var weights: Weights
     /// A weight change during ERG, sent with the next native grade.
     private var weightsPending = false
+
+    init(weights: Weights = .defaults) {
+        self.weights = weights
+    }
 
     var path: ControlPath? {
         switch state {
@@ -87,7 +95,7 @@ struct HubLink {
 
     /// The firmware is known (or missing): pick the path and send the
     /// sequence, then the kept command (§4.2, §5.2 connect sequence).
-    mutating func ready(firmware: String?, ratio: UInt32, weights: Weights, kept: Command, at now: Int64) -> [Output] {
+    mutating func ready(firmware: String?, ratio: UInt32, command: Command, at now: Int64) -> [Output] {
         guard case .connecting(let id) = state else { return [] }
         switch Self.path(services: services, firmware: firmware) {
         case .native:
@@ -95,28 +103,27 @@ struct HubLink {
             lastSentRatio = ratio
             let sequence = [NativeMessage.handshake, NativeMessage.initMessage, NativeMessage.flatGrade,
                             NativeMessage.physical(ratio, weights)]
-            let command = send(HubAction(kept), ratio: ratio, weights: weights, at: now)
-            return sequence.map { write(id, native: $0) } + command
+            return sequence.map { write(id, native: $0) } + send(HubAction(command), ratio: ratio, at: now)
         case .gearsOff(let reason):
             state = .gearsOff(id, reason: reason)
-            return [.log("Gears off: \(reason)")] + send(HubAction(kept), ratio: ratio, weights: weights, at: now)
+            return [.log("Gears off: \(reason)")] + send(HubAction(command), ratio: ratio, at: now)
         }
     }
 
     /// One command to the Hub on its path (§4.4, §5.2 "When native messages
     /// go out"). Nothing while the Hub is missing or its path isn't picked.
-    mutating func send(_ action: HubAction, ratio: UInt32, weights: Weights, at now: Int64) -> [Output] {
+    mutating func send(_ action: HubAction, ratio: UInt32, at now: Int64) -> [Output] {
         switch state {
         case .native(let id):
             let comingFromErg = inErg
             inErg = false
             switch action {
-            case .sim(let simulation):
+            case .sim(let simulation, _):
                 // A native command replaces any FTMS one, so a late refusal mustn't resend it.
                 lastFTMS = nil
                 let grade = write(id, native: NativeMessage.grade(from: simulation))
                 guard comingFromErg else { return [grade] }
-                return [grade, gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)]
+                return [grade] + gearWriteAfterGrade(id, ratio, at: now)
             case .erg(let watts):
                 inErg = true
                 // No native message goes out during ERG (§4.3): neither a
@@ -126,12 +133,11 @@ struct HubLink {
                 return [ftms(id, FTMSWrite.targetPower(watts))]
             case .flatRoad:
                 lastFTMS = nil
-                let gear = gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)
-                return [write(id, native: NativeMessage.flatGrade), gear]
+                return [write(id, native: NativeMessage.flatGrade)] + gearWriteAfterGrade(id, ratio, at: now)
             }
         case .gearsOff(let id, _):
             switch action {
-            case .sim(let simulation): return [ftms(id, FTMSWrite.simulation(simulation))]
+            case .sim(let simulation, let request): return [ftms(id, request ?? FTMSWrite.simulation(simulation))]
             case .erg(let watts): return [ftms(id, FTMSWrite.targetPower(watts))]
             case .flatRoad: return [ftms(id, FTMSWrite.simulation(.flatRoad))]
             }
@@ -151,7 +157,7 @@ struct HubLink {
             heldRatio = ratio
             return []
         }
-        return [gearWrite(id, ratio, physical: nil, at: now)]
+        return gearWrite(id, ratio, physical: nil, at: now)
     }
 
     /// Sends a held ratio once 100 ms have passed since the last gear write;
@@ -159,7 +165,7 @@ struct HubLink {
     mutating func tick(at now: Int64) -> [Output] {
         guard case .native(let id) = state, let last = lastGearAt, now - last >= Self.gearInterval else { return [] }
         if let held = heldRatio {
-            return [gearWrite(id, held, physical: nil, at: now)]
+            return gearWrite(id, held, physical: nil, at: now)
         }
         guard readBackArmed else { return [] }
         readBackArmed = false
@@ -168,14 +174,17 @@ struct HubLink {
     }
 
     /// A weight change: PhysicalParam at once in SIM on the native path; in
-    /// ERG it waits for the next native grade (§4.3, §5.2).
+    /// ERG it waits for the next native grade (§4.3, §5.2). Unchanged
+    /// weights send nothing.
     mutating func weightsChanged(_ weights: Weights, ratio: UInt32, at now: Int64) -> [Output] {
+        guard weights != self.weights else { return [] }
+        self.weights = weights
         guard case .native(let id) = state else { return [] }
         if inErg {
             weightsPending = true
             return []
         }
-        return [gearWrite(id, ratio, physical: weights, at: now)]
+        return gearWrite(id, ratio, physical: weights, at: now)
     }
 
     /// The Hub's `0x3C` read-back reply: compare its ratio with the one sent.
@@ -197,15 +206,22 @@ struct HubLink {
         return "\(hundredths / 100)." + (decimals < 10 ? "0" : "") + "\(decimals)"
     }
 
+    /// The gear that follows a native grade after ERG: PhysicalParam if the
+    /// weights changed during ERG, the bare gear otherwise.
+    private mutating func gearWriteAfterGrade(_ id: DeviceID, _ ratio: UInt32, at now: Int64) -> [Output] {
+        gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)
+    }
+
     /// One gear write: the bare gear, or PhysicalParam (which carries the
-    /// gear) when given weights. It clears any held ratio and arms the
-    /// read-back.
+    /// gear) when given weights. It clears any held ratio, arms the
+    /// read-back, and asks for a tick when the next gear write may go out,
+    /// so a held gear or the read-back goes out on time.
     private mutating func gearWrite(
         _ id: DeviceID,
         _ ratio: UInt32,
         physical weights: Weights?,
         at now: Int64
-    ) -> Output {
+    ) -> [Output] {
         let bytes: [UInt8]
         if let weights {
             bytes = NativeMessage.physical(ratio, weights)
@@ -218,7 +234,7 @@ struct HubLink {
         readBackArmed = true
         readBackFor = nil
         lastSentRatio = ratio
-        return write(id, native: bytes)
+        return [write(id, native: bytes), .wake(time: now + Self.gearInterval)]
     }
 
     /// The Hub's Control Point answer to a forwarded command. Control Not
@@ -294,17 +310,37 @@ struct HubLink {
 }
 
 extension BridgeCore {
-    mutating func hubReady(_ id: DeviceID, services: [UUIDString]) -> [Output] {
-        hub.servicesFound(id, services)
-        return []
-    }
-
     mutating func hubFirmwareKnown(_ firmware: String?, at now: Int64) -> [Output] {
-        hub.ready(firmware: firmware, ratio: gear.ratio, weights: kept.weights, kept: controlMode.kept, at: now)
+        hub.ready(firmware: firmware, ratio: gear.ratio, command: controlMode.kept, at: now)
     }
 
     mutating func weightsChanged(_ weights: Weights, at now: Int64) -> [Output] {
-        kept.weights = weights
-        return hub.weightsChanged(weights, ratio: gear.ratio, at: now)
+        hub.weightsChanged(weights, ratio: gear.ratio, at: now)
+    }
+
+    /// A notification or indication from the Hub, by characteristic.
+    mutating func hubValueChanged(characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
+        switch characteristic {
+        case HubGATT.controlPoint:
+            return hub.controlPointAnswer(bytes)
+        case ZwiftGATT.syncTX, ZwiftGATT.async:
+            // 0x3C is the read-back reply; RideOn replies and 0x03 riding data are only logged.
+            return bytes.first == 0x3C ? hub.readBackReply(bytes) : []
+        case HubGATT.indoorBikeData:
+            guard let data = HubIndoorBikeData.parse(bytes, keeping: trainer.rideData) else {
+                return [.log("Hub Indoor Bike Data too short: dropped")]
+            }
+            trainer.update(data)
+            return []
+        default:
+            return []
+        }
+    }
+
+    /// The Hub dropped or was forgotten: the Virtual Trainer sends zeros.
+    mutating func hubLost() -> [Output] {
+        trainer.update(RideData())
+        hub.lost()
+        return []
     }
 }

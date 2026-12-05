@@ -78,6 +78,14 @@ struct DeviceTests {
         #expect(session.screen?.hub == .connected(name: "Zwift Hub", firmware: "5.2.2"))
     }
 
+    @Test("§5.2: the Hub's Model Number is read with its firmware, and only logged")
+    func hubModelNumberLogged() {
+        var session = Session.launched()
+        #expect(session.connectHub().contains(.read(hubID, characteristic: "2A24")))
+        let out = session.send(.valueRead(hubID, characteristic: "2A24", Array("06".utf8)))
+        #expect(out == [.log("hub \(hubID) model number 06")])
+    }
+
     @Test("Rule 8: NUL bytes and spaces around the firmware text are trimmed")
     func firmwareTrimmed() {
         var session = Session.launched()
@@ -181,7 +189,7 @@ struct DeviceTests {
         #expect(session.screen?.hub == .connected(name: "Zwift Hub", firmware: "5.2.2"))
     }
 
-    @Test("Review Focus 1: a forgotten device is ignored until relaunch, so the Tacx can't be picked again")
+    @Test("Review Focus 1: a forgotten device is ignored, so the Tacx can't be picked again")
     func forgottenStaysForgotten() {
         var session = Session.launched()
         session.connectHub(tacxID, name: "Tacx Neo 2T", zwiftService: false)
@@ -189,7 +197,7 @@ struct DeviceTests {
         let tacxAgain = Input.discovered(tacxID, name: "Tacx Neo 2T", services: ["1826"], manufacturerData: [])
         let out = session.send(tacxAgain)
         #expect(out.bluetooth.isEmpty)
-        #expect(out.logs == ["hub \(tacxID) forgotten: ignored until relaunch"])
+        #expect(out.logs == ["hub \(tacxID) forgotten: ignored until Bluetooth restarts or relaunch"])
         let hub = Input.discovered(hubID, name: "Zwift Hub", services: ["1826"], manufacturerData: [])
         #expect(session.send(hub).bluetooth == [.connect(hubID)])
     }
@@ -235,5 +243,49 @@ struct DeviceTests {
         session.connectHub(otherHubID)
         session.send(.forget(.hub))
         #expect(session.send(impostor).bluetooth == [.connect(hubID)])
+    }
+
+    @Test("Bluetooth off and on clears the forgotten list, so a forgotten device can be picked again")
+    func forgottenClearedByBluetoothOff() {
+        var session = Session.launched()
+        session.connectHub(tacxID, name: "Tacx Neo 2T", zwiftService: false)
+        session.send(.forget(.hub))
+        session.send(.bluetooth(isOn: false))
+        session.send(.bluetooth(isOn: true))
+        let tacxAgain = Input.discovered(tacxID, name: "Tacx Neo 2T", services: ["1826"], manufacturerData: [])
+        #expect(session.send(tacxAgain).bluetooth == [.connect(tacxID)])
+    }
+}
+
+@Suite("§4.1 Devices: a refused subscription")
+struct RefusedSubscriptionTests {
+    @Test("A Known Device whose subscription fails is cancelled and held until the app is back on screen")
+    func subscriptionFailedKnown() {
+        var session = Session.launched()
+        session.connectDi2()
+        session.send(.disconnected(di2ID))
+        session.send(.connected(di2ID))
+        session.send(.subscriptionFailed(di2ID, characteristic: Di2GATT.dfly))
+        let out = session.send(.servicesFound(di2ID, [Di2GATT.service]))
+        #expect(out.bluetooth == [.cancel(di2ID)])
+        #expect(out.logs == ["di2 \(di2ID): subscription failed; held until the app is back on screen"])
+        #expect(session.screen?.di2 == .subscriptionFailed)
+        #expect(session.send(.disconnected(di2ID)).bluetooth.isEmpty)
+        #expect(session.send(.bluetooth(isOn: true)).bluetooth.contains(.connect(di2ID)))
+    }
+
+    @Test("A candidate whose subscription fails isn't remembered or picked again until the app is back on screen")
+    func subscriptionFailedCandidate() {
+        var session = Session.launched()
+        let advert = Input.discovered(di2ID, name: "RDR8150", services: [], manufacturerData: [])
+        session.send(advert)
+        session.send(.connected(di2ID))
+        session.send(.subscriptionFailed(di2ID, characteristic: Di2GATT.dfly))
+        let out = session.send(.servicesFound(di2ID, [Di2GATT.service]))
+        #expect(out.bluetooth == [.cancel(di2ID), .scan(true)])
+        #expect(session.send(.disconnected(di2ID)).bluetooth.isEmpty)
+        #expect(session.send(advert).bluetooth.isEmpty)
+        session.send(.bluetooth(isOn: true))
+        #expect(session.send(advert).bluetooth == [.connect(di2ID)])
     }
 }

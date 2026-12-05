@@ -97,11 +97,11 @@ extension Array where Element == Output {
         }
     }
 
-    /// The Bluetooth work, leaving out screen and log lines.
+    /// The Bluetooth work, leaving out screen and log lines and wakes.
     var bluetooth: [Output] {
         filter { output in
             switch output {
-            case .screen, .log: return false
+            case .screen, .log, .wake: return false
             default: return true
             }
         }

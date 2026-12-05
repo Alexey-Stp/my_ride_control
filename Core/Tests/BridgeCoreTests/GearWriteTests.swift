@@ -9,6 +9,7 @@ struct GearWriteTests {
     /// Gear 15 (3.03) and gear 13 (2.61).
     private let gear15: [UInt8] = [0x04, 0x2A, 0x04, 0x10, 0xDC, 0xEC, 0x01]
     private let gear13: [UInt8] = [0x04, 0x2A, 0x04, 0x10, 0xF4, 0xCB, 0x01]
+    private let gear14: [UInt8] = [0x04, 0x2A, 0x04, 0x10, 0xA8, 0xDC, 0x01]
     private let physical85: [UInt8] = [0x04, 0x2A, 0x0A, 0x10, 0xC0, 0xBB, 0x01, 0x20, 0xBF, 0x06, 0x28, 0xB4, 0x42]
 
     private func nativeHub() -> Session {
@@ -197,5 +198,20 @@ struct GearWriteTests {
         #expect(di2.deviceWrites.isEmpty)
         #expect(session.send(.tick, after: 80).deviceWrites
             == [native([0x04, 0x2A, 0x04, 0x10, 0xA8, 0xDC, 0x01])])
+    }
+
+    @Test("Each gear write asks for a tick 100 ms later, so a held gear goes out on time")
+    func heldGearWakesOnTime() {
+        var session = nativeHub()
+        #expect(session.send(.tapped(up: true), after: 1000).contains(.wake(time: session.now + 100)))
+        let due = session.now + 100
+        session.send(.tapped(up: true), after: 30)
+        #expect(session.send(.tick, after: due - session.now).deviceWrites == [native(gear14)])
+    }
+
+    @Test("Weights that didn't change send nothing")
+    func unchangedWeights() {
+        var session = nativeHub()
+        #expect(session.send(.weightsChanged(.defaults)).deviceWrites.isEmpty)
     }
 }

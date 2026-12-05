@@ -46,6 +46,16 @@ struct Di2Tests {
         #expect(session.screen?.gear == 13)
     }
 
+    @Test("Rule 1: the decoder resets at connect, before the services are found")
+    func resetAtConnect() {
+        var session = connected()
+        indicate([0x30, 0xF0, 0xF0, 0xF0, 0xF0], on: &session)
+        session.send(.disconnected(di2ID))
+        session.send(.connected(di2ID))
+        indicate([0x31, 0xF0, 0x11, 0xF0, 0xF0], on: &session)
+        #expect(session.screen?.gear == 12)
+    }
+
     @Test("Rule 4: a change to high nibble F gives no Shift")
     func idleNibbleNoShift() {
         var session = connected()

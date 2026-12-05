@@ -70,11 +70,13 @@ Core/Tests/BridgeCoreTests/    Swift Testing, plus Fixtures/ (replayed logs)
 App/                           CoreBluetooth, SwiftUI, log file
 .github/workflows/ci.yml
 scripts/                       CI guards, and fixtures/ for their self-tests
+scripts/dev.sh                 everyday commands: run on the iPhone, copy its logs, tests, lint, everything CI runs
+.vscode/tasks.json             the same commands as VS Code tasks; extensions.json recommends the Swift extension
 .swiftlint.yml                 SwiftLint settings; CI runs it with --strict
 .gitattributes                 LF line endings, also in a Windows checkout
 ```
 
-**Git-ignored:** `*.xcodeproj`, `App/Info.plist` (XcodeGen writes it from `project.yml`), `Local.xcconfig`, `.build/` and `DerivedData/`.
+**Git-ignored:** `*.xcodeproj`, `App/Info.plist` (XcodeGen writes it from `project.yml`), `Local.xcconfig`, `.build/`, `DerivedData/`, `device-logs/` (logs copied from the iPhone) and `.vscode/` apart from `tasks.json` and `extensions.json`.
 
 ### 2.1 Xcode project (`project.yml`)
 - XcodeGen generates the project. Run `xcodegen generate` on the Mac after each pull. Install XcodeGen once with `brew install xcodegen`.
@@ -157,6 +159,7 @@ public enum Input {
     case connected(DeviceID)
     case disconnected(DeviceID)
     case servicesFound(DeviceID, [UUIDString])
+    case subscriptionFailed(DeviceID, characteristic: UUIDString)     // a subscription was refused; sent before servicesFound
     case valueRead(DeviceID, characteristic: UUIDString, [UInt8])     // read results, e.g. firmware revision; empty: the read failed
     case valueChanged(DeviceID, characteristic: UUIDString, [UInt8])  // notifications and indications
     case appSubscribed(CentralID, characteristic: UUIDString)
@@ -182,10 +185,11 @@ public enum Output {
     case remember(DeviceKind, DeviceID?)                  // save or clear a Known Device
     case screen(Screen)                                   // the whole screen state (§4.7)
     case log(String)                                      // a free-text log line
+    case wake(time: Int64)                                // feed one extra tick at this time, so a held gear write goes out on time
 }
 
 public enum Command { case erg(watts: Int16), sim(Simulation) }   // the kept command (§4.4)
-public enum DeviceStatus { case searching, waiting, connected(name: String?, firmware: String?) }
+public enum DeviceStatus { case searching, waiting, connected(name: String?, firmware: String?), subscriptionFailed }
 public enum ControlPath { case native, gearsOff(reason: String) }
 public enum ReadBack { case matches(UInt32), differs(sent: UInt32, got: UInt32) }  // ratio × 10000
 
@@ -204,25 +208,29 @@ public struct Screen {
 ```
 
 - `Kept` holds the two `Weights` and one optional `DeviceID` per `DeviceKind`. The rider weight is 75 kg until the rider enters theirs.
-- `Screen` is a plain value that SwiftUI draws (§4.7): `.waiting` reads "Lost, waiting", or for the Di2 "Di2 asleep: press a button".
+- `Screen` is a plain value that SwiftUI draws (§4.7): `.waiting` reads "Lost, waiting", or for the Di2 "Di2 asleep: press a button"; `.subscriptionFailed` reads "Couldn't subscribe: leave the app and come back to retry".
 - **Rules for the app layer:**
   - Answer every ATT write request on the Control Point with success at once, then feed `appWrote`. Result codes travel in the `reply` indication ([#11](https://github.com/Alexey-Stp/my_ride_control/issues/11)).
   - Turn `connect(id)` into `retrievePeripherals(withIdentifiers:)` plus `connect`. If iOS doesn't know the identifier any more, scan and connect when that identifier is seen.
   - Send `bluetooth(isOn: true)` when the central and peripheral managers both reach `.poweredOn`, and again whenever the app comes back to the foreground.
+  - For `discoverAndSubscribe`, feed `subscriptionFailed` for each subscription iOS refuses, then `servicesFound` once every subscription has answered. What a refusal means is the core's call (§4.1 rule 9).
+  - On `wake(time:)`, feed one extra `tick` at that time, besides the 100 ms ticks.
   - `reply` and `notify` go through the outbox (§5.1.6).
 
 ### 3.2 Files
 
 | `Core/Sources/BridgeCore/` | Holds |
 |---|---|
-| `BridgeCore.swift` | The entry point; routes each input to the parts below |
-| `Input.swift`, `Output.swift` | The two enums and their small value types (`Kept`, `Screen`, `DeviceKind`) |
-| `Devices.swift` | Known Devices, which advertisement is which device, scanning, reconnecting (§4.1) |
-| `ClickDecoder.swift` | Click v2 right-pod frames to Shifts (§5.3) |
+| `BridgeCore.swift` | The entry point; hands each input to its part. Each part's routing is a `BridgeCore` extension in that part's own file |
+| `Input.swift`, `Output.swift` | The two enums and their small value types (`Kept`, `Weights`, `Screen`, `DeviceKind`, `DeviceStatus`) |
+| `GATT.swift` | The Hub's, the Click's, the Di2's and Device Information's UUIDs; each kind's subscriptions and expected service |
+| `Devices.swift` | Known Devices, which advertisement is which device, scanning, reconnecting, refused subscriptions (§4.1) |
+| `ClickDecoder.swift` | Click v2 right-pod frames to Shifts, and its handshake (§5.3) |
 | `Di2Decoder.swift` | D-FLY indications to Shifts (§5.4) |
-| `VirtualGear.swift` | The 24-ratio table, clamping and the end-of-range flash (§4.3) |
+| `VirtualGear.swift` | The 24-ratio table, clamping and the end-of-range flash; every Shift goes through it (§4.3) |
 | `ControlMode.swift` | The ERG/SIM state machine, the kept command, External App presence (§4.4) |
-| `HubLink.swift` | Control path, connect sequence, native and FTMS messages, 100 ms gear limit, read-back, Control Not Permitted retry (§4.2, §5.2) |
+| `HubLink.swift` | Control path, connect sequence, what goes to the Hub on each path, weights, 100 ms gear limit, read-back, Control Not Permitted retry (§4.2–§4.4) |
+| `HubMessages.swift` | The bytes of the native and FTMS messages, the Hub's Indoor Bike Data and its read-back reply (§5.2) |
 | `VirtualTrainer.swift` | Control Point parsing and replies, status, advertising rule, the once-a-second ride data (§5.1) |
 | `Wire.swift` | Little-endian integers, protobuf varint and zigzag, hex formatting |
 | `LogLine.swift` | Writes every input and output as a log line, leaving out ticks that send nothing, and parses lines back for replay (§4.9) |
@@ -237,12 +245,13 @@ public struct Screen {
 | `Settings.swift` | Rider and bike weight and Known Devices in `UserDefaults` |
 | `RideView.swift` | Gear digits, +/− buttons, status rows |
 | `SettingsView.swift` | Weights, Forget buttons, log sharing |
+| `DeviceKind+Title.swift` | Each device's name, as both views show it |
 
 | `Core/Tests/BridgeCoreTests/` | Holds |
 |---|---|
-| `ClickTests.swift`, `Di2Tests.swift`, `GearTests.swift`, `ControlModeTests.swift`, `ControlPointTests.swift`, `VirtualTrainerTests.swift`, `RideDataTests.swift`, `HubTests.swift`, `DeviceTests.swift` | Byte-in, byte-out tests through `handle`, using the tables in §5. The §5.1 tests are in three files: the Control Point (`ControlPointTests`), advertising and subscriptions (`VirtualTrainerTests`), and Indoor Bike Data (`RideDataTests`) |
+| `ClickTests.swift`, `Di2Tests.swift`, `GearTests.swift`, `GearWriteTests.swift`, `ControlModeTests.swift`, `ControlPointTests.swift`, `VirtualTrainerTests.swift`, `RideDataTests.swift`, `HubTests.swift`, `DeviceTests.swift` | Byte-in, byte-out tests through `handle`, using the tables in §5. The §5.1 tests are in three files: the Control Point (`ControlPointTests`), advertising and subscriptions (`VirtualTrainerTests`), and Indoor Bike Data (`RideDataTests`). `GearWriteTests` holds §4.3's gear writes: the 100 ms limit, read-back and weights |
 | `LogLineTests.swift` | The log line format, and parsing lines back (§4.9) |
-| `ReplayTests.swift` + `Fixtures/*.log` | Each fixture is a real ride log. Its inputs are fed to a fresh core, and its outputs must come out the same |
+| `ReplayTests.swift` (+ `Fixtures/*.log` once there are any) | A ride that feeds every input kind is logged as the app logs it, and its inputs, fed to a fresh core, must give the same outputs. Each fixture will be a real ride log, replayed the same way |
 | `Support.swift` | `Session`: feeds `handle` with a running clock and keeps the latest screen, so tests read like a ride |
 
 ## 4. Behaviour
@@ -259,13 +268,15 @@ Decided in [Connecting, reconnecting and what the Bridge remembers](https://gith
    - A Click v1 or a Click v2 left pod is logged and ignored.
 3. **On connect:** `discoverAndSubscribe`, then read the firmware revision. Once the device's expected service is found, `remember(kind, id)` makes it the Known Device. Scanning stops when all three kinds are known.
 4. **On disconnect:** the status becomes "Lost, waiting", and `connect(id)` is sent again at once. iOS never times out a connection request, so there's no retry timer and no repeated scanning.
-5. **Forget** (`forget(kind)`): cancels the connection, sends `remember(kind, nil)` and scans for that kind again. The forgotten device is ignored until the next launch, so a second FTMS trainer seen first (a Tacx) isn't picked again.
+5. **Forget** (`forget(kind)`): cancels the connection, sends `remember(kind, nil)` and scans for that kind again. The forgotten device is ignored until Bluetooth is switched off and on, or the next launch, so a second FTMS trainer seen first (a Tacx) isn't picked again. *Decided while building* ([#15](https://github.com/Alexey-Stp/my_ride_control/issues/15) doesn't say how long a Forget lasts): Bluetooth off and on undoes a Forget of the wrong device without quitting the app.
 6. **Bluetooth off:** every status becomes "Searching", and the External App counts as gone.
 7. **Bluetooth on, or the app back on screen:** the Bridge rebuilds whatever is gone:
    - it publishes the Virtual Trainer again if iOS cleared it (it always does on power-off);
    - it advertises if no External App is subscribed;
-   - it sends `connect` for every Known Device that isn't connected, and scans for missing kinds.
-8. **Firmware:** the firmware revision of the Hub, the Click and the Di2 is read where offered, then shown and logged. There is no warning.
+   - it sends `connect` for every Known Device that isn't connected, and scans for missing kinds;
+   - it ends any hold from rule 9.
+8. **Firmware:** the firmware revision of the Hub, the Click and the Di2 is read where offered, then shown and logged. There is no warning. The Hub's Model Number is read too, and only logged (§5.2).
+9. **A refused subscription** (`subscriptionFailed`), such as a Di2 whose passkey prompt was cancelled: at `servicesFound` the Bridge cancels the connection and holds the device. It sends no `connect` to it until the app is back on screen (rule 7), so a refused pairing can't loop. A Known Device's row says "Couldn't subscribe: leave the app and come back to retry"; a candidate isn't remembered, and the scan goes on. *Decided while building*: without its notifications the device can't work, so it mustn't show as Connected.
 
 ### 4.2 Control path (Hub)
 Decided in [#9](https://github.com/Alexey-Stp/my_ride_control/issues/9) and [Try the Hub One's native gears alongside FTMS](https://github.com/Alexey-Stp/my_ride_control/issues/12).
@@ -292,10 +303,10 @@ Decided in [#9](https://github.com/Alexey-Stp/my_ride_control/issues/9) and [#10
 - **Sources:** Click right pod `+` = up and `B` = down. Di2 Ch.2 and Ch.3 = up, Ch.1 and Ch.4 = down. On-screen + = up and − = down.
 - **One Shift per press.** Holding never repeats. Each Shifter drops its own repeats by watching for changes. There's no timed debounce window, and Shifters are never merged. The first report after each connect only sets the starting state, apart from the Di2's `0x20` case (§5.4).
 - **Gear writes in SIM, on the native path:**
-  - A Shift sends only the new ratio, straight away, with at most one gear write every 100 ms. If a write went out less than 100 ms ago, the latest gear goes out 100 ms after it, and anything in between collapses into it.
+  - A Shift sends only the new ratio, straight away, with at most one gear write every 100 ms. If a write went out less than 100 ms ago, the latest gear goes out 100 ms after it, and anything in between collapses into it. Each gear write asks the app for a tick at that moment (`wake(time:)`), so the held gear isn't left for the next 100 ms tick.
   - When a gear write has had no newer gear for 100 ms, the Bridge sends one read-back and logs and shows whether the Hub's ratio matches. It never retries or waits.
 - **In ERG:** Shifts change the number on screen only. The new gear goes to the Hub with the next SIM command.
-- **Weights:** a weight change while connected sends PhysicalParam again. In ERG it is held until the next SIM, because no native message goes out during ERG.
+- **Weights:** a weight change while connected sends PhysicalParam again; saving unchanged weights sends nothing. In ERG it is held until the next SIM, because no native message goes out during ERG.
 
 ### 4.4 Control Mode state machine
 Decided in [#9](https://github.com/Alexey-Stp/my_ride_control/issues/9), [How the Virtual Trainer answers Control Point commands](https://github.com/Alexey-Stp/my_ride_control/issues/11) and [#15](https://github.com/Alexey-Stp/my_ride_control/issues/15).
@@ -351,10 +362,10 @@ Decided in [#10](https://github.com/Alexey-Stp/my_ride_control/issues/10) and [#
 
     | Row | Shows |
     |---|---|
-    | Hub, Click, Di2 | Searching, Connected (with firmware), or Lost, waiting. For the Di2: "Di2 asleep: press a button" |
+    | Hub, Click, Di2 | Searching, Connected (with firmware), or Lost, waiting. For the Di2: "Di2 asleep: press a button". After a refused subscription (§4.1 rule 9): "Couldn't subscribe: leave the app and come back to retry" |
     | External App | Advertising, or Connected |
 - **Settings:**
-  - rider weight (asked on first launch) and bike weight (default 8.3 kg);
+  - rider weight (asked on first launch) and bike weight (default 8.3 kg). A rider weight outside 20–250 kg or a bike weight outside 1–50 kg is taken as a typo: the field turns red and Done stays off;
   - a Forget button for each Known Device;
   - "Share log" for the current and recent log files.
 - No sound, no phone vibration, and no Click vibration (the Click can't vibrate).
@@ -967,7 +978,7 @@ The mapping is fixed in code. The Bridge has no setting for it. Up is one gear h
 
 Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8). Each step is a build that is installed by cable, checked on the bike, and read back from the Bridge's log before the next step starts. The items come from the tickets named in each step.
 
-Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-bridge.md`); the step lists remain the checklist for rides. The combined build can't hold back control writes, so steps 2–4 are ridden with no External App connected: the Bridge then keeps the Hub on a flat road in SIM, and the External App's own control waits for step 5.
+**Decided while building:** steps 2–5 were built as one build (plan `docs/superpowers/plans/2026-12-05-full-bridge.md`), not one build per step. The steps stay the ride checklist, in order, but that build can't hold back what steps 2 and 3 assumed isn't sent yet: it sends the Hub its connect sequence, and on the native path each Shift as a gear write. Each of those steps notes what this changes. An External App may be connected in steps 2–4 to read ride data (step 2 asks whether SYSTM shows it); whatever control it sends already reaches the Hub (§4.4), but its control is checked only in step 5.
 
 ### Step 1: Virtual Trainer alone (no Hub, no Shifters)
 - **Discovery first.** Does SYSTM on Windows list the Virtual Trainer, and under which name? iOS can't send the FTMS Service Data, and the 17-character name "VirtualCog Bridge" may be cut short or never reach Windows' passive scan. If so, shorten the name. MyWhoosh is known to cope; SYSTM over Bluetooth is unproven ([iOS as an FTMS peripheral](https://github.com/Alexey-Stp/my_ride_control/issues/6)).
@@ -978,14 +989,14 @@ Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-br
 - Switch the iPhone's Bluetooth off and on: the Virtual Trainer comes back.
 - With nRF Connect on another device, check what the Virtual Trainer advertises (name, `0x1826`) and whether iOS itself serves a Device Information service (§5.1).
 
-### Step 2: Hub connect and ride data (no External App)
-On connect the Bridge sends the Hub its connect sequence (on the native path: RideOn, init, flat grade, PhysicalParam with gear 12; with Gears off: a flat-road `0x11`). Nothing else goes to the Hub in this step.
+### Step 2: Hub, read only
+*In the combined build* the Bridge also sends the Hub its connect sequence (on the native path: RideOn, init, flat grade, PhysicalParam with gear 12; with Gears off: a flat-road `0x11`). Nothing else goes to the Hub unless the rider shifts or an External App sends a command.
 - The Hub's firmware revision and the presence of Zwift's service are logged, and the screen shows which control path would be used.
 - Does SYSTM show power and cadence from FTMS alone? If not, the Cycling Power service is the cheap fallback ([#5](https://github.com/Alexey-Stp/my_ride_control/issues/5)). Check MyWhoosh too.
 - Switch the iPhone's Bluetooth off and on, and switch the Hub off and on: the Hub comes back by itself.
 
-### Step 3: Shifters (no External App; the Hub on a flat road)
-On the native path each Shift also goes to the Hub as a gear write, so it's felt in the pedals; with Gears off it shows on screen only. The checks here are about the Shifters; how the gears feel is step 4.
+### Step 3: Shifters (gear on screen only; nothing is sent to the Hub)
+*In the combined build* each Shift on the native path also goes to the Hub as a gear write, so it's felt in the pedals. With Gears off, Shifts do nothing (§4.2): the gear stays put and the log says "Gears off: Shift ignored". The checks here are about the Shifters; how the gears feel is step 4.
 - **Click right pod:** `+` shifts up, `B` shifts down, and holding either gives one Shift ([#10](https://github.com/Alexey-Stp/my_ride_control/issues/10)).
 - **Click sleep:** leave the right pod untouched for 2 minutes with the left pod switched on nearby. Does it fall asleep on iOS? If it does, add the reset after 55 s without a press (§5.3) ([#15](https://github.com/Alexey-Stp/my_ride_control/issues/15)).
 - **Di2:** does iOS ask for the passkey (`000000`) on first connect? Log the raw D-FLY bytes for one press, two and three quick presses and a long press, and confirm that the left and right hood buttons send Ch.1 and Ch.2 ([#10](https://github.com/Alexey-Stp/my_ride_control/issues/10)).
