@@ -280,12 +280,15 @@ extension LogLine {
 
     /// A device name as one token: `%` and space escaped as `%25` and `%20`.
     fileprivate static func escape(_ name: String) -> String {
+        // By scalar, so "\r\n" (one Character) is caught: a name stays on one line.
         var result = ""
-        for character in name {
-            switch character {
+        for scalar in name.unicodeScalars {
+            switch scalar {
             case "%": result += "%25"
             case " ": result += "%20"
-            default: result.append(character)
+            case "\n": result += "%0A"
+            case "\r": result += "%0D"
+            default: result.unicodeScalars.append(scalar)
             }
         }
         return result
@@ -299,6 +302,8 @@ extension LogLine {
                 switch rest.prefix(3) {
                 case "%25": result += "%"
                 case "%20": result += " "
+                case "%0A": result += "\n"
+                case "%0D": result += "\r"
                 default: return nil
                 }
                 rest = rest.dropFirst(3)

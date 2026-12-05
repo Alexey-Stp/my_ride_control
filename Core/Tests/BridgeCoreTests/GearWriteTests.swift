@@ -84,6 +84,31 @@ struct GearWriteTests {
         #expect(out.logs.contains("gear read-back differs: sent 3.03, Hub has 2.61"))
     }
 
+    @Test("Review Focus 2: a read-back ratio of UInt32.max is shown, not a crash")
+    func readBackHugeRatio() {
+        var session = nativeHub()
+        burst(on: &session)
+        let reply: [UInt8] = [0x3C, 0x08, 0x88, 0x04, 0x12, 0x08, 0x0A, 0x06, 0x40, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]
+        let out = session.send(.valueChanged(hubID, characteristic: ZwiftGATT.syncTX, reply))
+        #expect(session.screen?.readBack == .differs(sent: 30300, got: UInt32.max))
+        #expect(out.logs.contains("gear read-back differs: sent 3.03, Hub has 429496.73"))
+    }
+
+    @Test("A reply to a read-back that a newer gear write superseded is ignored; the next one counts")
+    func staleReadBackIgnored() {
+        var session = nativeHub()
+        burst(on: &session)
+        session.send(.tapped(up: false), after: 50)
+        let oldReply: [UInt8] = [0x3C, 0x08, 0x88, 0x04, 0x12, 0x06, 0x0A, 0x04, 0x40, 0xDC, 0xEC, 0x01]
+        let out = session.send(.valueChanged(hubID, characteristic: ZwiftGATT.syncTX, oldReply), after: 10)
+        #expect(out.logs.isEmpty)
+        #expect(session.screen?.readBack == nil)
+        session.send(.tick, after: 100)
+        let newReply: [UInt8] = [0x3C, 0x08, 0x88, 0x04, 0x12, 0x06, 0x0A, 0x04, 0x40, 0xA8, 0xDC, 0x01]
+        session.send(.valueChanged(hubID, characteristic: ZwiftGATT.syncTX, newReply), after: 10)
+        #expect(session.screen?.readBack == .matches(28200))
+    }
+
     @Test("Review Focus 2: garbage, another DataId and a bare 3C leave the read-back alone",
           arguments: [[0x3C, 0x08], [0x3C, 0x08, 0x01, 0x12, 0x06, 0x0A, 0x04, 0x40, 0xDC, 0xEC, 0x01], [0x3C]]
             as [[UInt8]])

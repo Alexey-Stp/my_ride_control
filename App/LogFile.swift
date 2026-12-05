@@ -5,6 +5,8 @@ import Foundation
 final class LogFile {
     private static let kept = 30
     private var handle: FileHandle?
+    /// This launch's log file.
+    private(set) var url: URL?
 
     init() {
         let files = FileManager.default
@@ -15,6 +17,7 @@ final class LogFile {
         let url = Self.unusedURL(in: documents, named: "ride-\(formatter.string(from: Date()))")
         files.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
+        self.url = url
         Self.prune(documents, keeping: url.lastPathComponent)
     }
 

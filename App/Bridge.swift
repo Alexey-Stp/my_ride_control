@@ -39,6 +39,9 @@ final class Bridge: ObservableObject {
         self.timer = timer
     }
 
+    /// This launch's log file, marked "current" in Settings.
+    var currentLogURL: URL? { log.url }
+
     /// The app is back on screen: let the core rebuild whatever iOS cleared
     /// (§4.1, rule 7).
     func cameToForeground() {

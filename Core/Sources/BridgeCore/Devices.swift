@@ -16,6 +16,9 @@ struct Devices {
     /// Devices forgotten this launch. Forget means "not this one", so they
     /// aren't picked again until the next launch.
     private var forgotten: Set<DeviceID> = []
+    /// Candidates that lacked their kind's service, so a fresh scan doesn't
+    /// pick them again. Cleared when the kind is forgotten or Bluetooth goes off.
+    private var rejected: [DeviceKind: Set<DeviceID>] = [:]
     private var radioOn = false
     private var scanning = false
 
@@ -86,7 +89,8 @@ struct Devices {
     /// candidate becomes the candidate. Returns its kind if it should connect.
     mutating func discovered(_ id: DeviceID, name: String?, as kind: DeviceKind) -> Bool {
         if let name { names[id] = name }
-        guard self.kind(of: id) == nil, known[kind] == nil, candidates[kind] == nil else { return false }
+        guard self.kind(of: id) == nil, known[kind] == nil, candidates[kind] == nil,
+              rejected[kind]?.contains(id) != true else { return false }
         candidates[kind] = id
         pending.insert(id)
         return true
@@ -109,6 +113,7 @@ struct Devices {
     /// A candidate that lacks its service: forget it so the next can be tried.
     mutating func reject(_ id: DeviceID, as kind: DeviceKind) {
         if candidates[kind] == id { candidates[kind] = nil }
+        rejected[kind, default: []].insert(id)
         pending.remove(id)
         connected.remove(id)
     }
@@ -151,6 +156,7 @@ struct Devices {
         guard let id = known[kind] else { return nil }
         known[kind] = nil
         forgotten.insert(id)
+        rejected[kind] = nil
         pending.remove(id)
         connected.remove(id)
         firmware[id] = nil
@@ -164,6 +170,7 @@ struct Devices {
         radioOn = false
         scanning = false
         candidates = [:]
+        rejected = [:]
         pending = []
         connected = []
         firmware = [:]

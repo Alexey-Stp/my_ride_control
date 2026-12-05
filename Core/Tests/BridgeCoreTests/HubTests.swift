@@ -255,6 +255,25 @@ struct HubControlTests {
         #expect(out.deviceWrites == [ftms([0x00]), ftms(fivePercentFTMS)])
     }
 
+    @Test("A late Control Not Permitted for an ERG that native SIM replaced resends nothing")
+    func lateRefusalAfterNativeSim() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        session.write(fivePercentFTMS)
+        let out = session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x05]))
+        #expect(out.deviceWrites.isEmpty)
+    }
+
+    @Test("After Reset, a new ERG's Control Not Permitted still retries")
+    func retryAfterReset() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        session.write([0x01])
+        session.write([0x05, 0xC8, 0x00])
+        let out = session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x05]))
+        #expect(out.deviceWrites == [ftms([0x00]), ftms([0x05, 0xC8, 0x00])])
+    }
+
     @Test("The Hub's answer to Request Control is ignored")
     func requestControlAnswerIgnored() {
         var session = nativeHub()

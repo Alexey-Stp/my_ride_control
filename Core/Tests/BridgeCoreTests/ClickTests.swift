@@ -84,6 +84,19 @@ struct ClickTests {
         #expect(press(plus, on: &session, characteristic: ZwiftGATT.syncTX) == 12)
     }
 
+    @Test("Review Focus 2: a 10-byte varint whose last byte has more than bit 0 is rejected; 00 and 01 are valid")
+    func tenthVarintByte() {
+        var session = connected()
+        press(idle, on: &session)
+        let longPlus: (UInt8) -> [UInt8] = { last in
+            [0x23, 0x08, 0xFF, 0xDF, 0xFF, 0xFF, 0x8F, 0x80, 0x80, 0x80, 0x80, last]
+        }
+        #expect(press(longPlus(0x02), on: &session) == 12)
+        #expect(press(longPlus(0x01), on: &session) == 13)
+        press(idle, on: &session)
+        #expect(press(longPlus(0x00), on: &session) == 14)
+    }
+
     @Test("Review Focus 2: truncated and empty frames are dropped")
     func malformedFrames() {
         var session = connected()

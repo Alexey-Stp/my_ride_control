@@ -207,4 +207,33 @@ struct DeviceTests {
         session.connectHub()
         #expect(session.send(.disconnected(hubID)).bluetooth == [.connect(hubID)])
     }
+
+    @Test("A candidate rejected for its services isn't tried again after the fresh scan; others still are")
+    func rejectedStaysRejected() {
+        var session = Session.launched()
+        let impostor = Input.discovered(hubID, name: "Hub?", services: ["1826"], manufacturerData: [])
+        session.send(impostor)
+        session.send(.connected(hubID))
+        session.send(.servicesFound(hubID, ["180A"]))
+        #expect(session.send(impostor).bluetooth.isEmpty)
+        let other = Input.discovered(otherHubID, name: "Zwift Hub", services: ["1826"], manufacturerData: [])
+        #expect(session.send(other).bluetooth == [.connect(otherHubID)])
+    }
+
+    @Test("Bluetooth off and on, or forgetting the kind, lets a rejected candidate be tried again")
+    func rejectionCleared() {
+        var session = Session.launched()
+        let impostor = Input.discovered(hubID, name: "Hub?", services: ["1826"], manufacturerData: [])
+        session.send(impostor)
+        session.send(.connected(hubID))
+        session.send(.servicesFound(hubID, ["180A"]))
+        session.send(.bluetooth(isOn: false))
+        session.send(.bluetooth(isOn: true))
+        #expect(session.send(impostor).bluetooth == [.connect(hubID)])
+        session.send(.connected(hubID))
+        session.send(.servicesFound(hubID, ["180A"]))
+        session.connectHub(otherHubID)
+        session.send(.forget(.hub))
+        #expect(session.send(impostor).bluetooth == [.connect(hubID)])
+    }
 }

@@ -45,6 +45,8 @@ struct HubLink {
     private var heldRatio: UInt32?
     private var readBackArmed = false
     private var lastSentRatio: UInt32?
+    /// The ratio the pending read-back asks about; a newer gear write voids it.
+    private var readBackFor: UInt32?
     private(set) var readBack: ReadBack?
     /// A weight change during ERG, sent with the next native grade.
     private var weightsPending = false
@@ -77,6 +79,7 @@ struct HubLink {
         lastGearAt = nil
         heldRatio = nil
         readBackArmed = false
+        readBackFor = nil
         lastSentRatio = nil
         readBack = nil
         weightsPending = false
@@ -109,6 +112,8 @@ struct HubLink {
             inErg = false
             switch action {
             case .sim(let simulation):
+                // A native command replaces any FTMS one, so a late refusal mustn't resend it.
+                lastFTMS = nil
                 let grade = write(id, native: NativeMessage.grade(from: simulation))
                 guard comingFromErg else { return [grade] }
                 return [grade, gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)]
@@ -120,6 +125,7 @@ struct HubLink {
                 readBackArmed = false
                 return [ftms(id, FTMSWrite.targetPower(watts))]
             case .flatRoad:
+                lastFTMS = nil
                 let gear = gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)
                 return [write(id, native: NativeMessage.flatGrade), gear]
             }
@@ -157,6 +163,7 @@ struct HubLink {
         }
         guard readBackArmed else { return [] }
         readBackArmed = false
+        readBackFor = lastSentRatio
         return [write(id, native: NativeMessage.readBackRequest)]
     }
 
@@ -173,7 +180,8 @@ struct HubLink {
 
     /// The Hub's `0x3C` read-back reply: compare its ratio with the one sent.
     mutating func readBackReply(_ frame: [UInt8]) -> [Output] {
-        guard let got = ReadBackReply.ratio(frame), let sent = lastSentRatio else { return [] }
+        guard let got = ReadBackReply.ratio(frame), let sent = readBackFor else { return [] }
+        readBackFor = nil
         if got == sent {
             readBack = .matches(got)
             return [.log("gear read-back matches \(Self.ratioText(got))")]
@@ -184,7 +192,7 @@ struct HubLink {
 
     /// ratio × 10000 as a ratio with two decimals: 30300 is "3.03".
     static func ratioText(_ ratio: UInt32) -> String {
-        let hundredths = (ratio + 50) / 100
+        let hundredths = (UInt64(ratio) + 50) / 100
         let decimals = hundredths % 100
         return "\(hundredths / 100)." + (decimals < 10 ? "0" : "") + "\(decimals)"
     }
@@ -208,6 +216,7 @@ struct HubLink {
         lastGearAt = now
         heldRatio = nil
         readBackArmed = true
+        readBackFor = nil
         lastSentRatio = ratio
         return write(id, native: bytes)
     }

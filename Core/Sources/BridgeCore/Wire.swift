@@ -109,6 +109,8 @@ extension Wire {
         while index < bytes.endIndex, shift < 64 {
             let byte = bytes[index]
             index += 1
+            // The tenth byte holds only bit 63: anything more is malformed.
+            if shift == 63, byte > 1 { return nil }
             value |= UInt64(byte & 0x7F) << shift
             if byte & 0x80 == 0 { return value }
             shift += 7

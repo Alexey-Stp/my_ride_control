@@ -967,7 +967,7 @@ The mapping is fixed in code. The Bridge has no setting for it. Up is one gear h
 
 Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8). Each step is a build that is installed by cable, checked on the bike, and read back from the Bridge's log before the next step starts. The items come from the tickets named in each step.
 
-Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-bridge.md`); the step lists remain the checklist for rides.
+Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-bridge.md`); the step lists remain the checklist for rides. The combined build can't hold back control writes, so steps 2–4 are ridden with no External App connected: the Bridge then keeps the Hub on a flat road in SIM, and the External App's own control waits for step 5.
 
 ### Step 1: Virtual Trainer alone (no Hub, no Shifters)
 - **Discovery first.** Does SYSTM on Windows list the Virtual Trainer, and under which name? iOS can't send the FTMS Service Data, and the 17-character name "VirtualCog Bridge" may be cut short or never reach Windows' passive scan. If so, shorten the name. MyWhoosh is known to cope; SYSTM over Bluetooth is unproven ([iOS as an FTMS peripheral](https://github.com/Alexey-Stp/my_ride_control/issues/6)).
@@ -978,12 +978,14 @@ Steps 2–5 were built together (plan `docs/superpowers/plans/2026-12-05-full-br
 - Switch the iPhone's Bluetooth off and on: the Virtual Trainer comes back.
 - With nRF Connect on another device, check what the Virtual Trainer advertises (name, `0x1826`) and whether iOS itself serves a Device Information service (§5.1).
 
-### Step 2: Hub, read only
+### Step 2: Hub connect and ride data (no External App)
+On connect the Bridge sends the Hub its connect sequence (on the native path: RideOn, init, flat grade, PhysicalParam with gear 12; with Gears off: a flat-road `0x11`). Nothing else goes to the Hub in this step.
 - The Hub's firmware revision and the presence of Zwift's service are logged, and the screen shows which control path would be used.
 - Does SYSTM show power and cadence from FTMS alone? If not, the Cycling Power service is the cheap fallback ([#5](https://github.com/Alexey-Stp/my_ride_control/issues/5)). Check MyWhoosh too.
 - Switch the iPhone's Bluetooth off and on, and switch the Hub off and on: the Hub comes back by itself.
 
-### Step 3: Shifters (gear on screen only; nothing is sent to the Hub)
+### Step 3: Shifters (no External App; the Hub on a flat road)
+On the native path each Shift also goes to the Hub as a gear write, so it's felt in the pedals; with Gears off it shows on screen only. The checks here are about the Shifters; how the gears feel is step 4.
 - **Click right pod:** `+` shifts up, `B` shifts down, and holding either gives one Shift ([#10](https://github.com/Alexey-Stp/my_ride_control/issues/10)).
 - **Click sleep:** leave the right pod untouched for 2 minutes with the left pod switched on nearby. Does it fall asleep on iOS? If it does, add the reset after 55 s without a press (§5.3) ([#15](https://github.com/Alexey-Stp/my_ride_control/issues/15)).
 - **Di2:** does iOS ask for the passkey (`000000`) on first connect? Log the raw D-FLY bytes for one press, two and three quick presses and a long press, and confirm that the left and right hood buttons send Ch.1 and Ch.2 ([#10](https://github.com/Alexey-Stp/my_ride_control/issues/10)).

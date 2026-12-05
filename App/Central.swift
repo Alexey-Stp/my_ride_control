@@ -13,8 +13,9 @@ final class Central: NSObject {
     fileprivate let onState: @MainActor (Bool) -> Void
     fileprivate var manager: CBCentralManager!
 
-    /// Every peripheral seen or connected, by ID. CoreBluetooth doesn't
-    /// retain them, and a released one drops its connection.
+    /// The peripherals in use, by ID: connected, connecting, or being
+    /// discovered. CoreBluetooth doesn't retain them, and a released one
+    /// drops its connection. Advertisers the core ignores aren't kept.
     fileprivate var peripherals: [DeviceID: CBPeripheral] = [:]
     /// IDs the core asked to connect that iOS didn't know: connected as soon
     /// as a scan sees them (§3.1).
@@ -27,6 +28,7 @@ final class Central: NSObject {
         let kind: DeviceKind
         var servicesLeft = 0
         var subscriptionsLeft = 0
+        var subscriptionFailed = false
     }
     fileprivate var discoveries: [DeviceID: Discovery] = [:]
     /// `read` outputs not answered yet, so their value arrives as `valueRead`.
@@ -243,6 +245,9 @@ extension Central: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         let id = peripheral.identifier.uuidString
+        // Held while the core decides: its `connect` comes back from this
+        // input synchronously and starts the peripheral.
+        let wasHeld = peripherals[id] != nil
         peripherals[id] = peripheral
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
@@ -256,6 +261,11 @@ extension Central: CBCentralManagerDelegate {
         if unresolved.remove(id) != nil {
             start(peripheral)
             updateScan()
+        }
+        // Not started (`start` sets the delegate): an ignored advertiser, so
+        // a long scan doesn't keep every device nearby.
+        if !wasHeld, peripheral.delegate == nil {
+            peripherals[id] = nil
         }
     }
 
@@ -312,9 +322,21 @@ extension Central: CBPeripheralDelegate {
         let id = peripheral.identifier.uuidString
         if let error { note("\(id) subscribe to \(characteristic.uuid.uuidString): \(error.localizedDescription)") }
         guard var discovery = discoveries[id] else { return }
+        if error != nil { discovery.subscriptionFailed = true }
         discovery.subscriptionsLeft -= 1
         discoveries[id] = discovery
-        if discovery.subscriptionsLeft <= 0 { finishDiscovery(peripheral) }
+        guard discovery.subscriptionsLeft <= 0 else { return }
+        if discovery.subscriptionFailed {
+            // Without its notifications the device can't work (a cancelled
+            // Di2 pairing, say), so it mustn't show as Connected. Disconnect:
+            // the core sees `disconnected` and reconnects a Known Device or
+            // scans afresh for a candidate, which retries the subscription.
+            discoveries[id] = nil
+            note("\(id) disconnected: a subscription failed")
+            manager.cancelPeripheralConnection(peripheral)
+        } else {
+            finishDiscovery(peripheral)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {

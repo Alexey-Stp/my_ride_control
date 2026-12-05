@@ -71,11 +71,12 @@ struct SettingsView: View {
                 Text("No log files yet")
                     .foregroundStyle(.secondary)
             }
-            ForEach(Array(logs.enumerated()), id: \.element) { index, url in
+            ForEach(logs, id: \.self) { url in
                 ShareLink(item: url) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(index == 0 ? "Share log (current)" : "Share log")
+                            Text(url.lastPathComponent == bridge.currentLogURL?.lastPathComponent
+                                 ? "Share log (current)" : "Share log")
                             Text(url.lastPathComponent)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -139,8 +140,9 @@ struct SettingsView: View {
         UInt32((kilograms * 100).rounded())
     }
 
-    /// kg × 100 as kg with one decimal.
+    /// kg × 100 as kg with one decimal, or two when the saved weight has
+    /// them, so saving without an edit never changes it.
     private static func text(_ hundredths: UInt32) -> String {
-        String(format: "%.1f", Double(hundredths) / 100)
+        String(format: hundredths % 10 == 0 ? "%.1f" : "%.2f", Double(hundredths) / 100)
     }
 }

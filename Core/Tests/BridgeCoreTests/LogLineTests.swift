@@ -68,6 +68,7 @@ struct LogLineTests {
         .discovered(hubID, name: "Zwift Hub", services: ["1826", "180A"], manufacturerData: [0x4A, 0x09, 0x0A]),
         .discovered(clickID, name: nil, services: [], manufacturerData: []),
         .discovered(di2ID, name: "RDR 100%  done", services: [Di2GATT.service], manufacturerData: [0x4A, 0x04]),
+        .discovered(hubID, name: "Two\nlines\r\nand\rCR", services: ["1826"], manufacturerData: []),
         .connected(hubID),
         .disconnected(hubID),
         .servicesFound(hubID, ["1826", ZwiftGATT.service]),
@@ -87,7 +88,9 @@ struct LogLineTests {
         .tick
     ] as [Input])
     func roundTrip(input: Input) {
-        let parsed = LogLine.parseInput(LogLine.format(input, at: 98765))
+        let line = LogLine.format(input, at: 98765)
+        #expect(!line.contains("\n") && !line.contains("\r"), "one physical line")
+        let parsed = LogLine.parseInput(line)
         #expect(parsed?.at == 98765)
         #expect(parsed?.input == input)
     }
