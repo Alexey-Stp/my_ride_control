@@ -103,6 +103,15 @@ find_iphone() {
     cut -f1-3 <<< "$chosen"
 }
 
+# Sets iphone_id, iphone_udid and iphone_name once per run, or stops with find_iphone's error. A failure inside
+# `$(…)` only ends the subshell, so its status is checked here before the result is read.
+choose_iphone() {
+    [[ -z "${iphone_id:-}" ]] || return 0
+    local found
+    found="$(find_iphone)" || exit 1
+    IFS=$'\t' read -r iphone_id iphone_udid iphone_name <<< "$found"
+}
+
 # The bundle ID of the last iPhone build, or, before the first build, from the build settings.
 bundle_id() {
     if [[ -f "$device_app/Info.plist" ]]; then
@@ -116,43 +125,41 @@ bundle_id() {
 
 cmd_build() {
     [[ -f Local.xcconfig ]] || fail "Local.xcconfig is missing; copy Local.xcconfig.example and fill in your team ID"
-    local id udid name
-    IFS=$'\t' read -r id udid name <<< "$(find_iphone)"
+    choose_iphone
     generate
-    say "Building for $name"
+    say "Building for $iphone_name"
     xcodebuild_run -project "$project" -scheme "$scheme" -configuration Debug \
-        -destination "platform=iOS,id=$udid" -derivedDataPath "$derived_data" \
+        -destination "platform=iOS,id=$iphone_udid" -derivedDataPath "$derived_data" \
         -allowProvisioningUpdates build
     say "Build succeeded"
 }
 
 cmd_install() {
     [[ -d "$device_app" ]] || fail "no iPhone build yet; run: scripts/dev.sh build"
-    local id udid name
-    IFS=$'\t' read -r id udid name <<< "$(find_iphone)"
-    say "Installing on $name"
-    xcrun devicectl device install app --device "$id" "$device_app" >/dev/null
+    choose_iphone
+    say "Installing on $iphone_name"
+    xcrun devicectl device install app --device "$iphone_id" "$device_app" >/dev/null
     say "Installed"
 }
 
 cmd_launch() {
-    local id udid name bundle
-    IFS=$'\t' read -r id udid name <<< "$(find_iphone)"
+    local bundle
+    choose_iphone
     bundle="$(bundle_id)"
-    say "Launching $bundle on $name"
-    if ! xcrun devicectl device process launch --device "$id" --terminate-existing "$bundle" >/dev/null; then
+    say "Launching $bundle on $iphone_name"
+    if ! xcrun devicectl device process launch --device "$iphone_id" --terminate-existing "$bundle" >/dev/null; then
         fail "launch failed; if the iPhone is locked, unlock it and run: scripts/dev.sh launch"
     fi
     say "Launched"
 }
 
 cmd_logs() {
-    local id udid name bundle
-    IFS=$'\t' read -r id udid name <<< "$(find_iphone)"
+    local bundle
+    choose_iphone
     bundle="$(bundle_id)"
     mkdir -p "$logs_dir"
-    say "Copying logs from $name into $logs_dir/"
-    xcrun devicectl device copy from --device "$id" --domain-type appDataContainer --domain-identifier "$bundle" \
+    say "Copying logs from $iphone_name into $logs_dir/"
+    xcrun devicectl device copy from --device "$iphone_id" --domain-type appDataContainer --domain-identifier "$bundle" \
         --source Documents --destination "$logs_dir" >/dev/null ||
         fail "copy failed; unlock the iPhone and try again"
     # The newest last, so it's at the bottom of the terminal.
@@ -215,7 +222,13 @@ usage() {
 command="${1:-}"
 [[ $# -gt 0 ]] && shift
 case "$command" in
-    run) cmd_build && cmd_install && cmd_launch ;;
+    # One after another, not with &&: inside a function on the left of && Bash turns `set -e` off, so a failed
+    # build would still print "Build succeeded" and install the previous app.
+    run)
+        cmd_build
+        cmd_install
+        cmd_launch
+        ;;
     build) cmd_build ;;
     install) cmd_install ;;
     launch) cmd_launch ;;
@@ -233,7 +246,10 @@ case "$command" in
         cmd_guards
         cmd_check
         ;;
-    generate) generate && say "Project generated" ;;
+    generate)
+        generate
+        say "Project generated"
+        ;;
     clean) rm -rf "$derived_data" && say "Removed $derived_data/" ;;
     -h | --help | help) usage ;;
     *)

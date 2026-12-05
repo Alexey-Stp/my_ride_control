@@ -19,6 +19,14 @@ struct LogLineTests {
         #expect(LogLine.format(.log("External App left"), at: 1300) == "1300 OUT log \"External App left\"")
     }
 
+    @Test("Free text stays on one line: CR and LF in a log line or a firmware revision are escaped")
+    func lineBreaksEscaped() {
+        #expect(LogLine.format(.log("model number Hub\nOne\r"), at: 5) == "5 OUT log \"model number Hub%0AOne%0D\"")
+        let screen = Screen(bluetoothOn: true, externalAppConnected: false, command: .sim(.flatRoad), stopped: false,
+                            hub: .connected(name: "Zwift Hub", firmware: "5.2\n2"))
+        #expect(LogLine.format(.screen(screen), at: 5).contains("hub=connected:5.2%0A2"))
+    }
+
     @Test("A native write's line: device, characteristic, bytes, then whether it wants a response")
     func writeLine() {
         let output = Output.write(hubID, characteristic: ZwiftGATT.syncRX,

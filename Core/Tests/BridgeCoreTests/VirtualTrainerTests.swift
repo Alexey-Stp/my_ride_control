@@ -66,6 +66,18 @@ struct VirtualTrainerTests {
         #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer])
     }
 
+    @Test("§3.1: subscriptions iOS kept while only the central was off, reported before Bluetooth on: no advertising")
+    func keptSubscriptionsAfterCentralOutage() {
+        var session = Session.withApp()
+        session.send(.bluetooth(isOn: false))
+        session.subscribe(appA, to: controlPoint)
+        session.subscribe(appA, to: machineStatus)
+        let out = session.send(.bluetooth(isOn: true))
+        #expect(out.contains(.publishVirtualTrainer))
+        #expect(!out.contains(.advertise(true)))
+        #expect(session.screen?.externalAppConnected == true)
+    }
+
     @Test("The screen shows Bluetooth and the External App")
     func screenShowsConnection() {
         var session = Session()

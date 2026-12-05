@@ -72,6 +72,14 @@ final class Bridge: ObservableObject {
         let isOn = central.isPoweredOn && peripheral.isPoweredOn
         guard isOn != radioOn else { return }
         radioOn = isOn
+        if isOn {
+            // If only the central went off, iOS kept the External App's
+            // subscriptions. They go back to the core first, so it matches
+            // iOS and doesn't advertise over a subscribed app (§3.1).
+            for subscription in peripheral.keptSubscriptions() {
+                feed(.appSubscribed(subscription.central, characteristic: subscription.characteristic))
+            }
+        }
         feed(.bluetooth(isOn: isOn))
     }
 

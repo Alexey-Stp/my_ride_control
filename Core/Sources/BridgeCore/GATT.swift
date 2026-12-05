@@ -12,6 +12,11 @@ public enum ZwiftGATT {
     public static let syncTX: UUIDString = "00000004-19CA-4651-86E5-FA29DCDD09D1"
     /// "RideOn" in ASCII: the start of the Hub's and the Click's handshakes.
     static let rideOn: [UInt8] = [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E]
+
+    /// Zwift's service under either UUID (§5.3).
+    static func found(in services: [UUIDString]) -> Bool {
+        services.contains(service) || services.contains(service16)
+    }
 }
 
 /// The Hub's FTMS characteristics the Bridge uses (§5.2).
@@ -52,7 +57,7 @@ public extension DeviceKind {
     func hasExpectedService(in services: [UUIDString]) -> Bool {
         switch self {
         case .hub: services.contains(HubGATT.ftms)
-        case .click: services.contains(ZwiftGATT.service) || services.contains(ZwiftGATT.service16)
+        case .click: ZwiftGATT.found(in: services)
         case .di2: services.contains(Di2GATT.service)
         }
     }

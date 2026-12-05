@@ -6,13 +6,6 @@ enum HubAction: Equatable {
     /// With the External App's own `0x11` bytes when it sent one, which
     /// gears off forwards unchanged (§4.4).
     case sim(Simulation, request: [UInt8]? = nil)
-
-    init(_ command: Command) {
-        switch command {
-        case .erg(let watts): self = .erg(watts)
-        case .sim(let simulation): self = .sim(simulation)
-        }
-    }
 }
 
 /// The link to the Real Trainer: the control path picked at each connect,
@@ -52,7 +45,8 @@ struct HubLink {
     private(set) var readBack: ReadBack?
     /// The rider's and the bike's weight, as PhysicalParam sends them.
     private var weights: Weights
-    /// A weight change during ERG, sent with the next native grade.
+    /// The weights changed since the last PhysicalParam: the next gear write
+    /// carries them (held by the 100 ms limit, or until ERG's next SIM).
     private var weightsPending = false
 
     init(weights: Weights = .defaults) {
@@ -94,19 +88,19 @@ struct HubLink {
     }
 
     /// The firmware is known (or missing): pick the path and send the
-    /// sequence, then the kept command (§4.2, §5.2 connect sequence).
-    mutating func ready(firmware: String?, ratio: UInt32, command: Command, at now: Int64) -> [Output] {
+    /// sequence, then the kept command (§4.2, §5.2 connect sequence). The
+    /// sequence's PhysicalParam carries the gear, so it's a gear write.
+    mutating func ready(firmware: String?, ratio: UInt32, kept: HubAction, at now: Int64) -> [Output] {
         guard case .connecting(let id) = state else { return [] }
         switch Self.path(services: services, firmware: firmware) {
         case .native:
             state = .native(id)
-            lastSentRatio = ratio
-            let sequence = [NativeMessage.handshake, NativeMessage.initMessage, NativeMessage.flatGrade,
-                            NativeMessage.physical(ratio, weights)]
-            return sequence.map { write(id, native: $0) } + send(HubAction(command), ratio: ratio, at: now)
+            let sequence = [NativeMessage.handshake, NativeMessage.initMessage, NativeMessage.flatGrade]
+            return sequence.map { write(id, native: $0) } + gearWrite(id, ratio, withWeights: true, at: now)
+                + send(kept, ratio: ratio, at: now)
         case .gearsOff(let reason):
             state = .gearsOff(id, reason: reason)
-            return [.log("Gears off: \(reason)")] + send(HubAction(command), ratio: ratio, at: now)
+            return [.log("Gears off: \(reason)")] + send(kept, ratio: ratio, at: now)
         }
     }
 
@@ -123,7 +117,7 @@ struct HubLink {
                 lastFTMS = nil
                 let grade = write(id, native: NativeMessage.grade(from: simulation))
                 guard comingFromErg else { return [grade] }
-                return [grade] + gearWriteAfterGrade(id, ratio, at: now)
+                return [grade] + limitedGearWrite(id, ratio, at: now)
             case .erg(let watts):
                 inErg = true
                 // No native message goes out during ERG (§4.3): neither a
@@ -133,7 +127,7 @@ struct HubLink {
                 return [ftms(id, FTMSWrite.targetPower(watts))]
             case .flatRoad:
                 lastFTMS = nil
-                return [write(id, native: NativeMessage.flatGrade)] + gearWriteAfterGrade(id, ratio, at: now)
+                return [write(id, native: NativeMessage.flatGrade)] + limitedGearWrite(id, ratio, at: now)
             }
         case .gearsOff(let id, _):
             switch action {
@@ -153,11 +147,7 @@ struct HubLink {
     /// In ERG, with gears off or with no Hub, nothing (§4.3).
     mutating func shifted(ratio: UInt32, at now: Int64) -> [Output] {
         guard case .native(let id) = state, !inErg else { return [] }
-        if let last = lastGearAt, now - last < Self.gearInterval {
-            heldRatio = ratio
-            return []
-        }
-        return gearWrite(id, ratio, physical: nil, at: now)
+        return limitedGearWrite(id, ratio, at: now)
     }
 
     /// Sends a held ratio once 100 ms have passed since the last gear write;
@@ -165,7 +155,7 @@ struct HubLink {
     mutating func tick(at now: Int64) -> [Output] {
         guard case .native(let id) = state, let last = lastGearAt, now - last >= Self.gearInterval else { return [] }
         if let held = heldRatio {
-            return gearWrite(id, held, physical: nil, at: now)
+            return gearWrite(id, held, at: now)
         }
         guard readBackArmed else { return [] }
         readBackArmed = false
@@ -173,18 +163,15 @@ struct HubLink {
         return [write(id, native: NativeMessage.readBackRequest)]
     }
 
-    /// A weight change: PhysicalParam at once in SIM on the native path; in
-    /// ERG it waits for the next native grade (§4.3, §5.2). Unchanged
-    /// weights send nothing.
+    /// A weight change: PhysicalParam in SIM on the native path, within the
+    /// 100 ms limit; in ERG it waits for the next native grade (§4.3, §5.2).
+    /// Unchanged weights send nothing.
     mutating func weightsChanged(_ weights: Weights, ratio: UInt32, at now: Int64) -> [Output] {
         guard weights != self.weights else { return [] }
         self.weights = weights
         guard case .native(let id) = state else { return [] }
-        if inErg {
-            weightsPending = true
-            return []
-        }
-        return gearWrite(id, ratio, physical: weights, at: now)
+        weightsPending = true
+        return inErg ? [] : limitedGearWrite(id, ratio, at: now)
     }
 
     /// The Hub's `0x3C` read-back reply: compare its ratio with the one sent.
@@ -206,24 +193,29 @@ struct HubLink {
         return "\(hundredths / 100)." + (decimals < 10 ? "0" : "") + "\(decimals)"
     }
 
-    /// The gear that follows a native grade after ERG: PhysicalParam if the
-    /// weights changed during ERG, the bare gear otherwise.
-    private mutating func gearWriteAfterGrade(_ id: DeviceID, _ ratio: UInt32, at now: Int64) -> [Output] {
-        gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)
+    /// A gear write within the 100 ms limit: now, or, if a gear write went
+    /// out less than 100 ms ago, held for `tick` (§4.3).
+    private mutating func limitedGearWrite(_ id: DeviceID, _ ratio: UInt32, at now: Int64) -> [Output] {
+        if let last = lastGearAt, now - last < Self.gearInterval {
+            heldRatio = ratio
+            return []
+        }
+        return gearWrite(id, ratio, at: now)
     }
 
-    /// One gear write: the bare gear, or PhysicalParam (which carries the
-    /// gear) when given weights. It clears any held ratio, arms the
-    /// read-back, and asks for a tick when the next gear write may go out,
-    /// so a held gear or the read-back goes out on time.
+    /// One gear write: PhysicalParam (which carries the gear) when asked or
+    /// when the weights changed since the last one, the bare gear otherwise.
+    /// It clears any held ratio, arms the read-back, and asks for a tick when
+    /// the next gear write may go out, so a held gear or the read-back goes
+    /// out on time.
     private mutating func gearWrite(
         _ id: DeviceID,
         _ ratio: UInt32,
-        physical weights: Weights?,
+        withWeights: Bool = false,
         at now: Int64
     ) -> [Output] {
         let bytes: [UInt8]
-        if let weights {
+        if withWeights || weightsPending {
             bytes = NativeMessage.physical(ratio, weights)
             weightsPending = false
         } else {
@@ -276,7 +268,7 @@ struct HubLink {
     /// Native gears need Zwift's service and firmware 5.2.0 or later,
     /// comparing the dot-separated parts as numbers (§5.2).
     static func path(services: [UUIDString], firmware: String?) -> ControlPath {
-        guard services.contains(ZwiftGATT.service) else { return .gearsOff(reason: "no Zwift service") }
+        guard ZwiftGATT.found(in: services) else { return .gearsOff(reason: "no Zwift service") }
         guard let firmware, let parts = numericParts(firmware) else {
             return .gearsOff(reason: "firmware unreadable")
         }
@@ -311,7 +303,7 @@ struct HubLink {
 
 extension BridgeCore {
     mutating func hubFirmwareKnown(_ firmware: String?, at now: Int64) -> [Output] {
-        hub.ready(firmware: firmware, ratio: gear.ratio, command: controlMode.kept, at: now)
+        hub.ready(firmware: firmware, ratio: gear.ratio, kept: controlMode.hubAction, at: now)
     }
 
     mutating func weightsChanged(_ weights: Weights, at now: Int64) -> [Output] {

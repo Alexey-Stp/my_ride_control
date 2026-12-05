@@ -12,9 +12,12 @@ struct GearWriteTests {
     private let gear14: [UInt8] = [0x04, 0x2A, 0x04, 0x10, 0xA8, 0xDC, 0x01]
     private let physical85: [UInt8] = [0x04, 0x2A, 0x0A, 0x10, 0xC0, 0xBB, 0x01, 0x20, 0xBF, 0x06, 0x28, 0xB4, 0x42]
 
+    /// A native Hub connected a second ago: the connect sequence's gear write
+    /// and its read-back are done, so the 100 ms limit doesn't hold anything.
     private func nativeHub() -> Session {
         var session = Session.withApp()
         session.connectHub()
+        session.send(.tick, after: 1000)
         return session
     }
 
@@ -213,5 +216,39 @@ struct GearWriteTests {
     func unchangedWeights() {
         var session = nativeHub()
         #expect(session.send(.weightsChanged(.defaults)).deviceWrites.isEmpty)
+    }
+
+    @Test("The connect sequence's PhysicalParam is a gear write: a Shift 20 ms later waits for the 100 ms")
+    func connectGearLimitsNextShift() {
+        var session = Session.withApp()
+        session.connectHub()
+        #expect(session.send(.tapped(up: true), after: 20).deviceWrites.isEmpty)
+        #expect(session.send(.tick, after: 80).deviceWrites == [native(gear13)])
+    }
+
+    @Test("With no Shift after connecting, the connect sequence's gear is read back")
+    func connectGearReadBack() {
+        var session = Session.withApp()
+        session.connectHub()
+        #expect(session.send(.tick, after: 100).deviceWrites == [native(readBackRequest)])
+    }
+
+    @Test("A flat road's gear message waits for the 100 ms limit; its grade goes at once")
+    func flatRoadGearLimited() {
+        var session = nativeHub()
+        session.send(.tapped(up: true), after: 1000)
+        #expect(session.send(.appWrote(appA, characteristic: controlPoint, [0x01]), after: 20).deviceWrites
+            == [native(flatGrade)])
+        #expect(session.send(.tick, after: 80).deviceWrites == [native(gear13)])
+    }
+
+    @Test("A weight change in SIM waits for the 100 ms limit too, and carries the latest gear")
+    func weightsLimited() {
+        var session = nativeHub()
+        session.send(.tapped(up: true), after: 1000)
+        session.send(.tapped(up: false), after: 30)
+        #expect(session.send(.weightsChanged(Weights(riderKgX100: 8500, bikeKgX100: 831)), after: 20).deviceWrites
+            .isEmpty)
+        #expect(session.send(.tick, after: 50).deviceWrites == [native(physical85)])
     }
 }

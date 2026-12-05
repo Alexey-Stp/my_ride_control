@@ -22,8 +22,10 @@ public enum LogLine {
         "\(now) IN  " + describe(input)
     }
 
+    /// Free text (a model number, a firmware revision) can hold a line
+    /// break, so CR and LF are escaped: one output, one line.
     public static func format(_ output: Output, at now: Int64) -> String {
-        "\(now) OUT " + describe(output)
+        "\(now) OUT " + oneLine(describe(output))
     }
 
     /// The input on an `IN` line, or `nil` for any other line.
@@ -293,6 +295,18 @@ extension LogLine {
             switch scalar {
             case "%": result += "%25"
             case " ": result += "%20"
+            case "\n": result += "%0A"
+            case "\r": result += "%0D"
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    fileprivate static func oneLine(_ text: String) -> String {
+        var result = ""
+        for scalar in text.unicodeScalars {
+            switch scalar {
             case "\n": result += "%0A"
             case "\r": result += "%0D"
             default: result.unicodeScalars.append(scalar)

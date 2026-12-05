@@ -41,15 +41,27 @@ struct ControlMode {
     static let maxErgWatts: Int16 = 1000
 
     private(set) var kept: Command = .sim(.flatRoad)
+    /// The External App's own `0x11` bytes for a kept SIM, which gears off
+    /// sends unchanged (§4.4).
+    private var keptRequest: [UInt8]?
     /// The command before a Stop or Pause; non-nil while stopped.
-    private var beforeStop: Command?
+    private var beforeStop: (command: Command, request: [UInt8]?)?
 
     var stopped: Bool { beforeStop != nil }
 
-    /// A new ERG or SIM command from the External App. It wins over any
-    /// command saved by a Stop.
-    mutating func set(_ command: Command) {
+    /// The kept command as the Hub gets it.
+    var hubAction: HubAction {
+        switch kept {
+        case .erg(let watts): .erg(watts)
+        case .sim(let simulation): .sim(simulation, request: keptRequest)
+        }
+    }
+
+    /// A new ERG or SIM command from the External App, with its `0x11` bytes
+    /// for SIM. It wins over any command saved by a Stop.
+    mutating func set(_ command: Command, request: [UInt8]? = nil) {
         kept = command
+        keptRequest = request
         beforeStop = nil
     }
 
@@ -62,13 +74,14 @@ struct ControlMode {
     /// Stop or Pause: a flat road, keeping the command to resume. A second
     /// Stop keeps the command from before the first.
     mutating func stop() {
-        if beforeStop == nil { beforeStop = kept }
+        if beforeStop == nil { beforeStop = (kept, keptRequest) }
         kept = .sim(.flatRoad)
+        keptRequest = nil
     }
 
     /// Start or Resume: after a Stop, the saved command. Otherwise nothing.
     mutating func start() {
         guard let saved = beforeStop else { return }
-        set(saved)
+        set(saved.command, request: saved.request)
     }
 }

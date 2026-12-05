@@ -288,4 +288,32 @@ struct RefusedSubscriptionTests {
         session.send(.bluetooth(isOn: true))
         #expect(session.send(advert).bluetooth == [.connect(di2ID)])
     }
+
+    @Test("The app back on screen restarts the scan, so a held candidate seen in this scan is reported again")
+    func releasedCandidateRestartsScan() {
+        var session = Session.launched()
+        let advert = Input.discovered(di2ID, name: "RDR8150", services: [], manufacturerData: [])
+        session.send(advert)
+        session.send(.connected(di2ID))
+        session.send(.subscriptionFailed(di2ID, characteristic: Di2GATT.dfly))
+        session.send(.servicesFound(di2ID, [Di2GATT.service]))
+        session.send(.disconnected(di2ID))
+        session.send(advert)
+        #expect(session.send(.bluetooth(isOn: true)).bluetooth.contains(.scan(true)))
+    }
+
+    @Test("A candidate with no services (discovery failed) is held, not rejected: tried again once back on screen")
+    func noServicesHeldNotRejected() {
+        var session = Session.launched()
+        let advert = Input.discovered(clickID, name: "Zwift Click", services: [], manufacturerData: [0x4A, 0x09, 0x0A])
+        session.send(advert)
+        session.send(.connected(clickID))
+        let out = session.send(.servicesFound(clickID, []))
+        #expect(out.bluetooth == [.cancel(clickID), .scan(true)])
+        #expect(out.logs == ["click \(clickID): no services found; held until the app is back on screen"])
+        session.send(.disconnected(clickID))
+        #expect(session.send(advert).bluetooth.isEmpty)
+        session.send(.bluetooth(isOn: true))
+        #expect(session.send(advert).bluetooth == [.connect(clickID)])
+    }
 }

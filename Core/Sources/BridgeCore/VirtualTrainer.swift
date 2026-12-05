@@ -143,13 +143,13 @@ struct VirtualTrainer {
         case .start:
             let wasStopped = controlMode.stopped
             controlMode.start()
-            return Applied(.success, [0x04], wasStopped ? HubAction(controlMode.kept) : nil)
+            return Applied(.success, [0x04], wasStopped ? controlMode.hubAction : nil)
         case .stop(let pause):
             controlMode.stop()
             return Applied(.success, [0x02, pause ? 0x02 : 0x01], .flatRoad)
         case .simulation(let simulation):
-            controlMode.set(.sim(simulation))
-            return Applied(.success, [0x12] + simulation.bytes, .sim(simulation, request: bytes))
+            controlMode.set(.sim(simulation), request: bytes)
+            return Applied(.success, [0x12] + simulation.bytes, controlMode.hubAction)
         case .notSupported:
             return Applied(.opCodeNotSupported, nil, nil)
         case .invalidParameter:

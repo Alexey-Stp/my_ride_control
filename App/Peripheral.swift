@@ -48,6 +48,20 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
 
     var isPoweredOn: Bool { manager.state == .poweredOn }
 
+    /// The subscriptions iOS holds on the published service. It outlives a
+    /// `bluetooth(isOn: false)` when only the central manager went off, and
+    /// so do the External App's subscriptions, which the core then dropped.
+    func keptSubscriptions() -> [(central: CentralID, characteristic: UUIDString)] {
+        guard serviceAdded else { return [] }
+        return [controlPoint, indoorBikeData, machineStatus].compactMap { $0 }.flatMap { characteristic in
+            (characteristic.subscribedCentrals ?? []).map { central in
+                let id = central.identifier.uuidString
+                centrals[id] = central
+                return (id, characteristic.uuid.uuidString)
+            }
+        }
+    }
+
     func carryOut(_ output: Output) {
         switch output {
         case .publishVirtualTrainer:

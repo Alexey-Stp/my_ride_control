@@ -213,6 +213,7 @@ public struct Screen {
   - Answer every ATT write request on the Control Point with success at once, then feed `appWrote`. Result codes travel in the `reply` indication ([#11](https://github.com/Alexey-Stp/my_ride_control/issues/11)).
   - Turn `connect(id)` into `retrievePeripherals(withIdentifiers:)` plus `connect`. If iOS doesn't know the identifier any more, scan and connect when that identifier is seen.
   - Send `bluetooth(isOn: true)` when the central and peripheral managers both reach `.poweredOn`, and again whenever the app comes back to the foreground.
+  - If only the central manager went off, iOS keeps the published service and the External App's subscriptions, which the core dropped at `bluetooth(isOn: false)`. So before `bluetooth(isOn: true)`, feed `appSubscribed` for each subscription iOS still holds.
   - For `discoverAndSubscribe`, feed `subscriptionFailed` for each subscription iOS refuses, then `servicesFound` once every subscription has answered. What a refusal means is the core's call (§4.1 rule 9).
   - On `wake(time:)`, feed one extra `tick` at that time, besides the 100 ms ticks.
   - `reply` and `notify` go through the outbox (§5.1.6).
@@ -274,15 +275,15 @@ Decided in [Connecting, reconnecting and what the Bridge remembers](https://gith
    - it publishes the Virtual Trainer again if iOS cleared it (it always does on power-off);
    - it advertises if no External App is subscribed;
    - it sends `connect` for every Known Device that isn't connected, and scans for missing kinds;
-   - it ends any hold from rule 9.
+   - it ends any hold from rule 9, restarting the scan if that frees a candidate (iOS reports each advertiser once per scan).
 8. **Firmware:** the firmware revision of the Hub, the Click and the Di2 is read where offered, then shown and logged. There is no warning. The Hub's Model Number is read too, and only logged (§5.2).
-9. **A refused subscription** (`subscriptionFailed`), such as a Di2 whose passkey prompt was cancelled: at `servicesFound` the Bridge cancels the connection and holds the device. It sends no `connect` to it until the app is back on screen (rule 7), so a refused pairing can't loop. A Known Device's row says "Couldn't subscribe: leave the app and come back to retry"; a candidate isn't remembered, and the scan goes on. *Decided while building*: without its notifications the device can't work, so it mustn't show as Connected.
+9. **A refused subscription** (`subscriptionFailed`), such as a Di2 whose passkey prompt was cancelled, or a candidate that reports no services at all (its discovery failed): at `servicesFound` the Bridge cancels the connection and holds the device. A candidate that does report services but lacks its kind's service is rejected instead, until Bluetooth goes off. It sends no `connect` to it until the app is back on screen (rule 7), so a refused pairing can't loop. A Known Device's row says "Couldn't subscribe: leave the app and come back to retry"; a candidate isn't remembered, and the scan goes on. *Decided while building*: without its notifications the device can't work, so it mustn't show as Connected.
 
 ### 4.2 Control path (Hub)
 Decided in [#9](https://github.com/Alexey-Stp/my_ride_control/issues/9) and [Try the Hub One's native gears alongside FTMS](https://github.com/Alexey-Stp/my_ride_control/issues/12).
 
 - The path is picked each time the Hub connects:
-  - **Native gears** when the Hub has Zwift's service `00000001-19CA-4651-86E5-FA29DCDD09D1` and its firmware revision is 5.2.0 or later.
+  - **Native gears** when the Hub has Zwift's service `00000001-19CA-4651-86E5-FA29DCDD09D1` (or `FC82`, which newer Zwift hardware may use, §5.3) and its firmware revision is 5.2.0 or later.
   - **Gears off** otherwise, including when the firmware revision can't be read. The screen says why.
 - **Native gears:** grade and gear go over Zwift's protocol, and ERG goes over FTMS `0x05`. FTMS `0x11` is never written to the Hub. Switching path needs a reconnect, because the Hub latches its control session to the protocol that was live at connect.
 - **Gears off:** the External App's FTMS `0x11` and `0x05` are forwarded to the Hub unchanged. Shifts do nothing, and the screen says "Gears off".
@@ -304,6 +305,7 @@ Decided in [#9](https://github.com/Alexey-Stp/my_ride_control/issues/9) and [#10
 - **One Shift per press.** Holding never repeats. Each Shifter drops its own repeats by watching for changes. There's no timed debounce window, and Shifters are never merged. The first report after each connect only sets the starting state, apart from the Di2's `0x20` case (§5.4).
 - **Gear writes in SIM, on the native path:**
   - A Shift sends only the new ratio, straight away, with at most one gear write every 100 ms. If a write went out less than 100 ms ago, the latest gear goes out 100 ms after it, and anything in between collapses into it. Each gear write asks the app for a tick at that moment (`wake(time:)`), so the held gear isn't left for the next 100 ms tick.
+  - Every message that carries the gear counts toward the limit and gets the read-back: the connect sequence's PhysicalParam, the gear after a flat road's grade or after ERG's first SIM grade, and PhysicalParam for a weight change. Those grades themselves go at once.
   - When a gear write has had no newer gear for 100 ms, the Bridge sends one read-back and logs and shows whether the Hub's ratio matches. It never retries or waits.
 - **In ERG:** Shifts change the number on screen only. The new gear goes to the Hub with the next SIM command.
 - **Weights:** a weight change while connected sends PhysicalParam again; saving unchanged weights sends nothing. In ERG it is held until the next SIM, because no native message goes out during ERG.
@@ -319,13 +321,13 @@ The core keeps two things:
 
 | Event | Kept command becomes | Sent to the Hub (native path) | Sent to the Hub (gears off) |
 |---|---|---|---|
-| Hub connects | unchanged | the connect sequence (§4.2), then the kept command | the kept command as FTMS |
+| Hub connects | unchanged | the connect sequence (§4.2), then the kept command | the kept command as FTMS (a SIM goes as the External App's own `0x11` bytes) |
 | `0x11` Simulation | SIM with its values (missing Crr or Cw → 0.0040 or 0.51) | grade message. Coming from ERG: grade, then gear | FTMS `0x11` unchanged |
 | `0x05` with W > 0 | ERG at min(W, 1000) | FTMS `0x05` | FTMS `0x05` |
 | `0x05` with W ≤ 0 | flat road | grade 0 %, then gear | FTMS `0x11` flat road |
 | `0x01` Reset | flat road | as flat road | as flat road |
 | `0x08` Stop/Pause | flat road; stopped = true; the command before the Stop is saved | as flat road | as flat road |
-| `0x07` Start/Resume | after a Stop: the saved command; stopped = false. Otherwise unchanged | that command | that command |
+| `0x07` Start/Resume | after a Stop: the saved command; stopped = false. Otherwise unchanged | that command | that command (a SIM as the External App's own `0x11` bytes) |
 | External App leaves (last subscription gone) | flat road | as flat road | as flat road |
 | Shift in SIM | unchanged | gear message (100 ms limit) | nothing |
 | Shift in ERG | unchanged | nothing; the gear goes with the next SIM | nothing |
@@ -379,7 +381,7 @@ Decided in [#8](https://github.com/Alexey-Stp/my_ride_control/issues/8).
 
 - One text file per launch in the app's Documents folder, named `ride-YYYYMMDD-HHMMSS.log` from the launch time. It is visible in the Files app and in Finder, and can be sent with "Share log". The 30 newest files are kept.
 - **One line per input and per output**, written by `LogLine.swift`. The one exception is a tick that sends nothing: it changed nothing, so it gets no line, and the log isn't ten tick lines a second. Replay relies on this, so any rule that changes state on a tick must also send an output from that tick.
-- Each line has the milliseconds, the direction, the case name and its fields, with bytes in hex:
+- Each line has the milliseconds, the direction, the case name and its fields, with bytes in hex. A line break in free text, such as a model number or firmware revision, is written as `%0D` or `%0A`, so one output is one line:
 
   ```
   1234 IN  valueChanged hub 2AD2 44 02 …
@@ -576,7 +578,7 @@ Labels follow the research doc: **Confirmed** (hardware capture or spec), **Code
 - Its name is logged but not required. The Hub reports `Zwift Hub`; the exact advertised form is not captured (Inferred; [§1][hub-d1], [S2][hub-s2]). Once connected, it becomes the Known Device, and only it is used after that ([#15][hub-i15]).
 - The Hub reportedly accepts one BLE connection at a time. Zwift, Zwift Companion and the External App must not hold it ([§2.6][hub-d26], [S11][hub-s11], secondary).
 - After connecting, the Bridge discovers services, reads the firmware, and picks the control path once per connection (Decided, [#9][hub-i9]; [§4][hub-d4], [§5][hub-d5]):
-  - **Native gears:** the Zwift service `00000001-19CA-4651-86E5-FA29DCDD09D1` is present and DIS firmware `0x2A26` is 5.2.0 or later. Compare the dot-separated parts as numbers.
+  - **Native gears:** the Zwift service `00000001-19CA-4651-86E5-FA29DCDD09D1` (or `FC82`, §5.3) is present and DIS firmware `0x2A26` is 5.2.0 or later. Compare the dot-separated parts as numbers.
   - **Gears off:** anything else, including a missing or unparsable firmware string. FTMS `0x11` and `0x05` pass through unchanged. Shifts do nothing.
   - Changing path needs a reconnect, because a trainer may latch to the protocol live at connect (Inferred, [§4][hub-d4]).
 

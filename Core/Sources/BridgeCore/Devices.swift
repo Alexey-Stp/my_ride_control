@@ -121,15 +121,17 @@ struct Devices {
         refusing.insert(id)
     }
 
-    /// At `servicesFound`: whether a subscription was refused on this
-    /// connection. If so the device is held, and a candidate is dropped.
-    mutating func holdIfRefused(_ id: DeviceID, as kind: DeviceKind) -> Bool {
-        guard refusing.remove(id) != nil else { return false }
+    /// At `servicesFound`: whether a subscription was refused on this connection.
+    mutating func takeRefusal(_ id: DeviceID) -> Bool {
+        refusing.remove(id) != nil
+    }
+
+    /// Not connected again until the app is back on screen; a candidate is dropped.
+    mutating func hold(_ id: DeviceID, as kind: DeviceKind) {
         held.insert(id)
         if candidates[kind] == id { candidates[kind] = nil }
         pending.remove(id)
         connected.remove(id)
-        return true
     }
 
     /// Firmware text from `2A26`.
@@ -206,6 +208,9 @@ struct Devices {
     /// every return to the foreground, which ends any hold.
     mutating func bluetoothOn() -> [Output] {
         radioOn = true
+        // iOS reports each advertiser once per scan, so a released candidate
+        // seen during this scan needs the scan restarted.
+        let releasesCandidate = held.contains { !known.values.contains($0) }
         held = []
         var outputs: [Output] = []
         for kind in DeviceKind.allCases {
@@ -213,7 +218,7 @@ struct Devices {
             pending.insert(id)
             outputs.append(.connect(id))
         }
-        return outputs + updateScan()
+        return outputs + (releasesCandidate ? restartScan() : updateScan())
     }
 
     /// Scan while Bluetooth is on and some kind has no Known Device.
@@ -276,13 +281,17 @@ extension BridgeCore {
     }
 
     /// Rule 3: remember, the kind's own setup, the Device Information reads,
-    /// then stop scanning if every kind is known. A refused subscription
-    /// cancels instead, and holds the device until the app is back on screen.
+    /// then stop scanning if every kind is known. A refused subscription, or
+    /// a candidate with no services (its discovery failed), cancels instead
+    /// and holds the device until the app is back on screen (rule 9).
     mutating func servicesFound(_ id: DeviceID, _ services: [UUIDString], at now: Int64) -> [Output] {
         guard let kind = devices.kind(of: id) else { return [] }
         let isKnown = devices.known[kind] == id
-        guard !devices.holdIfRefused(id, as: kind) else {
-            let note = Output.log("\(kind.rawValue) \(id): subscription failed; held until the app is back on screen")
+        let refused = devices.takeRefusal(id)
+        if refused || (!isKnown && services.isEmpty) {
+            devices.hold(id, as: kind)
+            let reason = refused ? "subscription failed" : "no services found"
+            let note = Output.log("\(kind.rawValue) \(id): \(reason); held until the app is back on screen")
             return [.cancel(id), note] + (isKnown ? [] : devices.restartScan())
         }
         guard isKnown || kind.hasExpectedService(in: services) else {

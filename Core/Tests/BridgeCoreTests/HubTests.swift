@@ -85,6 +85,16 @@ struct HubPathTests {
                                        native(flatSim)])
     }
 
+    @Test("§5.3: a Hub that hosts Zwift's service under FC82 gets native gears too")
+    func zwiftServiceUnderFC82() {
+        var session = Session.launched()
+        session.send(.discovered(hubID, name: "Zwift Hub", services: [HubGATT.ftms], manufacturerData: []))
+        session.send(.connected(hubID))
+        session.send(.servicesFound(hubID, [HubGATT.ftms, DeviceInformation.service, ZwiftGATT.service16]))
+        session.send(.valueRead(hubID, characteristic: DeviceInformation.firmwareRevision, Array("5.2.2".utf8)))
+        #expect(session.screen?.path == .native)
+    }
+
     @Test("Review Focus 1: no Zwift service means Gears off, the kept command as FTMS, and Shifts do nothing")
     func gearsOffWithoutZwiftService() {
         var session = Session.launched()
@@ -137,9 +147,12 @@ struct HubControlTests {
     private let fivePercentFTMS: [UInt8] = [0x11, 0x00, 0x00, 0xF4, 0x01, 0x28, 0x33]
     private let flatFTMS: [UInt8] = [0x11, 0x00, 0x00, 0x00, 0x00, 0x28, 0x33]
 
+    /// A native Hub connected a second ago: the connect sequence's gear write
+    /// and its read-back are done, so the 100 ms limit doesn't hold anything.
     private func nativeHub() -> Session {
         var session = Session.withApp()
         session.connectHub()
+        session.send(.tick, after: 1000)
         return session
     }
 
@@ -191,6 +204,23 @@ struct HubControlTests {
         session.write([0x08, 0x01])
         #expect(session.write([0x07]).deviceWrites == [ftms([0x05, 0x96, 0x00])])
         #expect(session.write([0x07]).deviceWrites.isEmpty)
+    }
+
+    @Test("Gears off, 0x07 after a Stop: the External App's own 0x11 bytes again")
+    func gearsOffResumeSendsAppBytes() {
+        var session = gearsOffHub()
+        let short: [UInt8] = [0x11, 0x00, 0x00, 0xF4, 0x01, 0x28]
+        session.write(short)
+        session.write([0x08, 0x01])
+        #expect(session.write([0x07]).deviceWrites == [ftms(short)])
+    }
+
+    @Test("Gears off: a reconnecting Hub gets the External App's own 0x11 bytes as the kept command")
+    func gearsOffReconnectSendsAppBytes() {
+        var session = gearsOffHub()
+        let short: [UInt8] = [0x11, 0x00, 0x00, 0xF4, 0x01, 0x28]
+        session.write(short)
+        #expect(session.reconnect(.hub).deviceWrites == [ftms(short)])
     }
 
     @Test("Request Control and LEVEL are never sent to the Hub")
