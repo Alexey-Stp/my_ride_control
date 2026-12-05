@@ -19,7 +19,7 @@ final class Bridge: ObservableObject {
             onInput: { [weak self] input in self?.feed(input) },
             onNote: { [weak self] text in self?.note(text) }
         )
-        feed(.started)
+        feed(.started(Kept()))
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.feed(.tick) }
         }
@@ -56,6 +56,8 @@ final class Bridge: ObservableObject {
             break // Already written to the log file above.
         case .publishVirtualTrainer, .advertise, .reply, .notify:
             peripheral.carryOut(output)
+        default:
+            break // The central side arrives with Central.swift.
         }
     }
 

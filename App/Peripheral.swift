@@ -60,8 +60,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             default: return
             }
             drain()
-        case .screen, .log:
-            break
+        default:
+            break // Not the Virtual Trainer's.
         }
     }
 

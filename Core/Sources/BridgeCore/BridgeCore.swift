@@ -8,6 +8,7 @@
 /// Point, Fitness Machine Status, ride data and the kept command.
 public struct BridgeCore {
     private var bluetoothOn = false
+    private var kept = Kept()
     private var controlMode = ControlMode()
     private var trainer = VirtualTrainer()
     private var shownScreen: Screen?
@@ -20,7 +21,8 @@ public struct BridgeCore {
     public mutating func handle(_ input: Input, at now: Int64) -> [Output] {
         var outputs: [Output]
         switch input {
-        case .started:
+        case .started(let kept):
+            self.kept = kept
             outputs = []
         case .bluetooth(let isOn):
             outputs = bluetoothChanged(isOn: isOn)
@@ -32,6 +34,9 @@ public struct BridgeCore {
             outputs = appWrote(bytes, from: central, to: characteristic)
         case .tick:
             outputs = trainer.tick(at: now)
+        case .discovered, .connected, .disconnected, .servicesFound, .valueRead, .valueChanged,
+             .tapped, .weightsChanged, .forget:
+            outputs = []
         }
         let screen = Screen(
             bluetoothOn: bluetoothOn,

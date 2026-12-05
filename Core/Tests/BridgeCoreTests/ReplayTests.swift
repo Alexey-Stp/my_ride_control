@@ -15,7 +15,7 @@ struct ReplayTests {
             now += milliseconds
             log += LogLine.lines(for: input, at: now, outputs: core.handle(input, at: now))
         }
-        feed(.started)
+        feed(.started(Kept()))
         feed(.bluetooth(isOn: true), after: 400)
         feed(.appSubscribed(appA, characteristic: controlPoint), after: 5000)
         feed(.appSubscribed(appA, characteristic: machineStatus), after: 20)

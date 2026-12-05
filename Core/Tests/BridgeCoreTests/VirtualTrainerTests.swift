@@ -6,13 +6,13 @@ struct VirtualTrainerTests {
     @Test("Launch: nothing is published until Bluetooth is on")
     func launchWaitsForBluetooth() {
         var session = Session()
-        #expect(session.send(.started).bluetooth == [])
+        #expect(session.send(.started(Kept())).bluetooth == [])
     }
 
     @Test("Bluetooth on: publish the service and advertise, with or without the Hub")
     func bluetoothOnPublishesAndAdvertises() {
         var session = Session()
-        session.send(.started)
+        session.send(.started(Kept()))
         #expect(session.send(.bluetooth(isOn: true)).bluetooth == [.publishVirtualTrainer, .advertise(true)])
     }
 
@@ -66,7 +66,7 @@ struct VirtualTrainerTests {
     @Test("The screen shows Bluetooth and the External App")
     func screenShowsConnection() {
         var session = Session()
-        session.send(.started)
+        session.send(.started(Kept()))
         let idle = Screen(bluetoothOn: false, externalAppConnected: false, command: .sim(.flatRoad), stopped: false)
         #expect(session.screen == idle)
         session.send(.bluetooth(isOn: true))

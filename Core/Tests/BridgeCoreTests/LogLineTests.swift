@@ -19,12 +19,26 @@ struct LogLineTests {
         #expect(LogLine.format(.log("External App left"), at: 1300) == "1300 OUT log \"External App left\"")
     }
 
+    @Test("A native write's line: device, characteristic, bytes, then whether it wants a response")
+    func writeLine() {
+        let output = Output.write(hubID, characteristic: ZwiftGATT.syncRX,
+                                  [0x04, 0x2A, 0x04, 0x10, 0xC0, 0xBB, 0x01], withResponse: false)
+        #expect(LogLine.format(output, at: 1240)
+            == "1240 OUT write \(hubID) 00000003-19CA-4651-86E5-FA29DCDD09D1 04 2A 04 10 C0 BB 01 noResponse")
+        #expect(LogLine.format(.remember(.hub, nil), at: 3) == "3 OUT remember hub -")
+        let discover = LogLine.format(.discoverAndSubscribe(hubID, kind: .hub), at: 3)
+        #expect(discover == "3 OUT discoverAndSubscribe \(hubID) hub")
+    }
+
     @Test("Screen lines")
     func screenLines() {
         let erg = Screen(bluetoothOn: true, externalAppConnected: true, command: .erg(watts: 200), stopped: false)
-        #expect(LogLine.format(.screen(erg), at: 5) == "5 OUT screen bluetooth=on app=connected erg=200")
+        let ergLine = "5 OUT screen bluetooth=on app=connected erg=200 "
+            + "gear=12 hub=searching click=searching di2=searching"
+        #expect(LogLine.format(.screen(erg), at: 5) == ergLine)
         let stopped = Screen(bluetoothOn: true, externalAppConnected: false, command: .sim(.flatRoad), stopped: true)
-        let stoppedLine = "5 OUT screen bluetooth=on app=none sim wind=0 grade=0 crr=40 cw=51 stopped"
+        let stoppedLine = "5 OUT screen bluetooth=on app=none sim wind=0 grade=0 crr=40 cw=51 "
+            + "gear=12 hub=searching click=searching di2=searching stopped"
         #expect(LogLine.format(.screen(stopped), at: 5) == stoppedLine)
     }
 
@@ -37,7 +51,8 @@ struct LogLineTests {
             "30 OUT reply \(appA) 80 00 01",
             "30 OUT advertise off"
         ])
-        #expect(LogLine.lines(for: .started, at: 0, outputs: []) == ["0 IN  started"])
+        let started = LogLine.lines(for: .started(Kept()), at: 0, outputs: [])
+        #expect(started == ["0 IN  started rider=7500 bike=830 hub=- click=- di2=-"])
     }
 
     @Test("A tick that sends nothing gets no line; a tick that sends something does")
@@ -48,7 +63,21 @@ struct LogLineTests {
     }
 
     @Test("Every input parses back from its line", arguments: [
-        .started,
+        .started(Kept()),
+        .started(Kept(weights: Weights(riderKgX100: 7500, bikeKgX100: 830), known: [.hub: hubID, .di2: di2ID])),
+        .discovered(hubID, name: "Zwift Hub", services: ["1826", "180A"], manufacturerData: [0x4A, 0x09, 0x0A]),
+        .discovered(clickID, name: nil, services: [], manufacturerData: []),
+        .discovered(di2ID, name: "RDR 100%  done", services: [Di2GATT.service], manufacturerData: [0x4A, 0x04]),
+        .connected(hubID),
+        .disconnected(hubID),
+        .servicesFound(hubID, ["1826", ZwiftGATT.service]),
+        .valueRead(hubID, characteristic: "2A26", [0x35, 0x2E, 0x32, 0x2E, 0x32]),
+        .valueRead(hubID, characteristic: "2A26", []),
+        .valueChanged(hubID, characteristic: "2AD2", [0x64, 0x02, 0x38, 0x09]),
+        .tapped(up: true),
+        .tapped(up: false),
+        .weightsChanged(Weights(riderKgX100: 8150, bikeKgX100: 900)),
+        .forget(.di2),
         .bluetooth(isOn: true),
         .bluetooth(isOn: false),
         .appSubscribed(appA, characteristic: "2AD9"),

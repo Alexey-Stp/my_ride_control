@@ -3,6 +3,10 @@ import BridgeCore
 let appA: CentralID = "A0000000-0000-0000-0000-00000000000A"
 let appB: CentralID = "B0000000-0000-0000-0000-00000000000B"
 
+let hubID: DeviceID = "48000000-0000-0000-0000-000000000001"
+let clickID: DeviceID = "C1000000-0000-0000-0000-000000000002"
+let di2ID: DeviceID = "D2000000-0000-0000-0000-000000000003"
+
 let controlPoint = VirtualTrainerGATT.controlPoint
 let indoorBikeData = VirtualTrainerGATT.indoorBikeData
 let machineStatus = VirtualTrainerGATT.status
@@ -17,7 +21,7 @@ struct Session {
     /// A launched core with Bluetooth on and no External App.
     static func launched() -> Session {
         var session = Session()
-        session.send(.started)
+        session.send(.started(Kept()))
         session.send(.bluetooth(isOn: true))
         return session
     }
