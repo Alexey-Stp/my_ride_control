@@ -130,3 +130,138 @@ struct HubPathTests {
         #expect(session.screen?.path == nil)
     }
 }
+
+/// §4.4: the Hub columns of the Control Mode table.
+@Suite("§4.4 Control Mode to the Hub")
+struct HubControlTests {
+    private let fivePercentFTMS: [UInt8] = [0x11, 0x00, 0x00, 0xF4, 0x01, 0x28, 0x33]
+    private let flatFTMS: [UInt8] = [0x11, 0x00, 0x00, 0x00, 0x00, 0x28, 0x33]
+
+    private func nativeHub() -> Session {
+        var session = Session.withApp()
+        session.connectHub()
+        return session
+    }
+
+    private func gearsOffHub() -> Session {
+        var session = Session.withApp()
+        session.connectHub(zwiftService: false)
+        return session
+    }
+
+    @Test("Native, 0x11: one grade message, no gear when coming from SIM")
+    func simForwardedAsGrade() {
+        var session = nativeHub()
+        #expect(session.write(fivePercentFTMS).deviceWrites == [native(fivePercent)])
+    }
+
+    @Test("Native: a repeated 0x11 is forwarded every time")
+    func repeatedSimForwarded() {
+        var session = nativeHub()
+        #expect(session.write(fivePercentFTMS).deviceWrites == [native(fivePercent)])
+        #expect(session.write(fivePercentFTMS).deviceWrites == [native(fivePercent)])
+    }
+
+    @Test("Native, 0x05: FTMS 0x05 to the Hub, capped at 1000 W")
+    func ergOverFTMS() {
+        var session = nativeHub()
+        #expect(session.write([0x05, 0x96, 0x00]).deviceWrites == [ftms([0x05, 0x96, 0x00])])
+        #expect(session.write([0x05, 0xDC, 0x05]).deviceWrites == [ftms([0x05, 0xE8, 0x03])])
+    }
+
+    @Test("Native, ERG to SIM: the grade first, then the gear")
+    func ergToSim() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        #expect(session.write(fivePercentFTMS).deviceWrites == [native(fivePercent), native(gear12)])
+    }
+
+    @Test("Native, flat road events: grade 0 %, then the gear",
+          arguments: [[0x05, 0x00, 0x00], [0x01], [0x08, 0x01]] as [[UInt8]])
+    func flatRoadEvents(request: [UInt8]) {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        #expect(session.write(request).deviceWrites == [native(flatGrade), native(gear12)])
+    }
+
+    @Test("Native, 0x07 after a Stop: the command before the Stop; otherwise nothing")
+    func resumeAfterStop() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        session.write([0x08, 0x01])
+        #expect(session.write([0x07]).deviceWrites == [ftms([0x05, 0x96, 0x00])])
+        #expect(session.write([0x07]).deviceWrites.isEmpty)
+    }
+
+    @Test("Request Control and LEVEL are never sent to the Hub")
+    func neverForwarded() {
+        var session = nativeHub()
+        #expect(session.write([0x00]).deviceWrites.isEmpty)
+        #expect(session.write([0x04, 0x0A]).deviceWrites.isEmpty)
+    }
+
+    @Test("Native, the External App leaves: flat road, then the gear")
+    func appLeaves() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        #expect(session.unsubscribe(appA, from: controlPoint).deviceWrites == [native(flatGrade), native(gear12)])
+    }
+
+    @Test("Gears off, 0x11: forwarded unchanged; flat road events as FTMS 0x11 flat road")
+    func simForwardedUnchanged() {
+        var session = gearsOffHub()
+        #expect(session.write(fivePercentFTMS).deviceWrites == [ftms(fivePercentFTMS)])
+        #expect(session.write([0x05, 0x96, 0x00]).deviceWrites == [ftms([0x05, 0x96, 0x00])])
+        #expect(session.write([0x05, 0x00, 0x00]).deviceWrites == [ftms(flatFTMS)])
+        #expect(session.write([0x01]).deviceWrites == [ftms(flatFTMS)])
+    }
+
+    @Test("Hub missing: commands answered and kept, nothing sent")
+    func hubMissingSendsNothing() {
+        var session = Session.withApp()
+        let out = session.write(fivePercentFTMS)
+        #expect(out.deviceWrites.isEmpty)
+        #expect(out.replies() == [[0x80, 0x11, 0x01]])
+    }
+
+    @Test("Control Not Permitted: Request Control once, then the command again; a second refusal is shown")
+    func controlNotPermittedRetry() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        let refused = Input.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x05])
+        #expect(session.send(refused).deviceWrites == [ftms([0x00]), ftms([0x05, 0x96, 0x00])])
+        let again = session.send(refused)
+        #expect(again.deviceWrites.isEmpty)
+        #expect(again.allReplies.isEmpty)
+        #expect(session.screen?.hubProblem == "Hub refused 05: Control Not Permitted")
+    }
+
+    @Test("Any other refusal is logged and shown, and an accepted command clears it")
+    func otherRefusal() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        let out = session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x04]))
+        #expect(out.deviceWrites.isEmpty)
+        #expect(session.screen?.hubProblem == "Hub refused 05: result 04")
+        session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x01]))
+        #expect(session.screen?.hubProblem == nil)
+    }
+
+    @Test("Gears off: Control Not Permitted on a forwarded 0x11 retries too")
+    func gearsOffRetry() {
+        var session = gearsOffHub()
+        session.write(fivePercentFTMS)
+        let out = session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x11, 0x05]))
+        #expect(out.deviceWrites == [ftms([0x00]), ftms(fivePercentFTMS)])
+    }
+
+    @Test("The Hub's answer to Request Control is ignored")
+    func requestControlAnswerIgnored() {
+        var session = nativeHub()
+        session.write([0x05, 0x96, 0x00])
+        session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x05, 0x05]))
+        let out = session.send(.valueChanged(hubID, characteristic: hubCP, [0x80, 0x00, 0x01]))
+        #expect(out.deviceWrites.isEmpty)
+        #expect(session.screen?.hubProblem == nil)
+    }
+}

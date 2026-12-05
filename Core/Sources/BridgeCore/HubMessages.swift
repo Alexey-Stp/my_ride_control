@@ -36,6 +36,8 @@ extension BridgeCore {
     /// A notification or indication from the Hub, by characteristic.
     mutating func hubValueChanged(characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
         switch characteristic {
+        case HubGATT.controlPoint:
+            return hub.controlPointAnswer(bytes)
         case HubGATT.indoorBikeData:
             guard let data = HubIndoorBikeData.parse(bytes, keeping: trainer.rideData) else {
                 return [.log("Hub Indoor Bike Data too short: dropped")]

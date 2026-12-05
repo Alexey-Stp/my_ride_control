@@ -80,7 +80,8 @@ public struct BridgeCore {
             hub: devices.status(.hub),
             click: devices.status(.click),
             di2: devices.status(.di2),
-            path: hub.path)
+            path: hub.path,
+            hubProblem: hub.problem)
     }
 
     /// §4.1 rules 6 and 7. On: publish again (iOS clears the service at
@@ -116,6 +117,7 @@ public struct BridgeCore {
         guard appWasConnected, !trainer.appConnected else { return [] }
         controlMode.reset()
         return [.advertise(true), .log("External App left: advertising again, flat road")]
+            + hub.send(.flatRoad, ratio: gear.ratio, weights: kept.weights)
     }
 
     private mutating func appWrote(
@@ -126,6 +128,8 @@ public struct BridgeCore {
         guard characteristic == VirtualTrainerGATT.controlPoint else {
             return [.log("write to \(characteristic) ignored")]
         }
-        return trainer.write(bytes, from: central, to: &controlMode)
+        let (outputs, action) = trainer.write(bytes, from: central, to: &controlMode)
+        guard let action else { return outputs }
+        return outputs + hub.send(action, ratio: gear.ratio, weights: kept.weights)
     }
 }

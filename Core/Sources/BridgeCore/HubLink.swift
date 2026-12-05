@@ -1,3 +1,18 @@
+/// What the Hub must get after a Control Point command or the External App
+/// leaving (§4.4 table, Hub columns).
+enum HubAction: Equatable {
+    case flatRoad
+    case erg(Int16)
+    case sim(Simulation)
+
+    init(_ command: Command) {
+        switch command {
+        case .erg(let watts): self = .erg(watts)
+        case .sim(let simulation): self = .sim(simulation)
+        }
+    }
+}
+
 /// The link to the Real Trainer: the control path picked at each connect,
 /// the connect sequence, and what goes to the Hub on each path (§4.2, §4.4,
 /// §5.2).
@@ -15,6 +30,14 @@ struct HubLink {
 
     private(set) var state: State = .missing
     private var services: [UUIDString] = []
+    /// The last command sent was ERG, so the next native grade brings the gear.
+    private var inErg = false
+    /// The last FTMS command written to the Hub's Control Point, for the
+    /// Control Not Permitted retry, and whether it was already retried.
+    private var lastFTMS: [UInt8]?
+    private var retried = false
+    /// A refusal from the Hub, shown until it next accepts a command.
+    private(set) var problem: String?
 
     var path: ControlPath? {
         switch state {
@@ -37,6 +60,10 @@ struct HubLink {
     mutating func lost() {
         state = .missing
         services = []
+        inErg = false
+        lastFTMS = nil
+        retried = false
+        problem = nil
     }
 
     /// The firmware is known (or missing): pick the path and send the
@@ -48,11 +75,75 @@ struct HubLink {
             state = .native(id)
             let sequence = [NativeMessage.handshake, NativeMessage.initMessage, NativeMessage.flatGrade,
                             NativeMessage.physical(ratio, weights)]
-            return sequence.map { write(id, native: $0) } + [nativeCommand(kept, id)]
+            return sequence.map { write(id, native: $0) } + send(HubAction(kept), ratio: ratio, weights: weights)
         case .gearsOff(let reason):
             state = .gearsOff(id, reason: reason)
-            return [.log("Gears off: \(reason)"), ftmsCommand(kept, id)]
+            return [.log("Gears off: \(reason)")] + send(HubAction(kept), ratio: ratio, weights: weights)
         }
+    }
+
+    /// One command to the Hub on its path (§4.4, §5.2 "When native messages
+    /// go out"). Nothing while the Hub is missing or its path isn't picked.
+    mutating func send(_ action: HubAction, ratio: UInt32, weights: Weights) -> [Output] {
+        switch state {
+        case .native(let id):
+            let comingFromErg = inErg
+            inErg = false
+            switch action {
+            case .sim(let simulation):
+                let grade = write(id, native: NativeMessage.grade(from: simulation))
+                return comingFromErg ? [grade, write(id, native: NativeMessage.gear(ratio))] : [grade]
+            case .erg(let watts):
+                inErg = true
+                return [ftms(id, FTMSWrite.targetPower(watts))]
+            case .flatRoad:
+                return [write(id, native: NativeMessage.flatGrade), write(id, native: NativeMessage.gear(ratio))]
+            }
+        case .gearsOff(let id, _):
+            switch action {
+            case .sim(let simulation): return [ftms(id, FTMSWrite.simulation(simulation))]
+            case .erg(let watts): return [ftms(id, FTMSWrite.targetPower(watts))]
+            case .flatRoad: return [ftms(id, FTMSWrite.simulation(.flatRoad))]
+            }
+        case .missing, .connecting:
+            return []
+        }
+    }
+
+    /// The Hub's Control Point answer to a forwarded command. Control Not
+    /// Permitted: Request Control once, then the command again. Any other
+    /// refusal is logged and shown; the External App isn't told (§4.4).
+    mutating func controlPointAnswer(_ bytes: [UInt8]) -> [Output] {
+        guard bytes.count >= 3, bytes[0] == 0x80, bytes[1] != 0x00,
+              let id = deviceID, let last = lastFTMS, last.first == bytes[1] else { return [] }
+        let opCode = hexString([bytes[1]])
+        switch bytes[2] {
+        case 0x01:
+            problem = nil
+            return []
+        case 0x05 where !retried:
+            retried = true
+            return [write(id, ftms: FTMSWrite.requestControl), write(id, ftms: last)]
+        case 0x05:
+            problem = "Hub refused \(opCode): Control Not Permitted"
+        default:
+            problem = "Hub refused \(opCode): result \(hexString([bytes[2]]))"
+        }
+        return [.log(problem ?? "")]
+    }
+
+    private var deviceID: DeviceID? {
+        switch state {
+        case .native(let id), .gearsOff(let id, _): id
+        case .missing, .connecting: nil
+        }
+    }
+
+    /// A new FTMS command: remembered for the retry, which it re-arms.
+    private mutating func ftms(_ id: DeviceID, _ bytes: [UInt8]) -> Output {
+        lastFTMS = bytes
+        retried = false
+        return write(id, ftms: bytes)
     }
 
     /// Native gears need Zwift's service and firmware 5.2.0 or later,
@@ -88,22 +179,6 @@ struct HubLink {
 
     private func write(_ id: DeviceID, ftms bytes: [UInt8]) -> Output {
         .write(id, characteristic: HubGATT.controlPoint, bytes, withResponse: true)
-    }
-
-    /// The kept command on the native path: SIM as a native grade, ERG over FTMS.
-    private func nativeCommand(_ command: Command, _ id: DeviceID) -> Output {
-        switch command {
-        case .sim(let simulation): write(id, native: NativeMessage.grade(from: simulation))
-        case .erg(let watts): write(id, ftms: FTMSWrite.targetPower(watts))
-        }
-    }
-
-    /// The kept command with gears off: the External App's FTMS, unchanged.
-    private func ftmsCommand(_ command: Command, _ id: DeviceID) -> Output {
-        switch command {
-        case .sim(let simulation): write(id, ftms: FTMSWrite.simulation(simulation))
-        case .erg(let watts): write(id, ftms: FTMSWrite.targetPower(watts))
-        }
     }
 }
 
