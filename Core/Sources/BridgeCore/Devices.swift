@@ -212,7 +212,7 @@ extension BridgeCore {
 
     /// Rule 3: remember, the kind's own setup, the firmware read, then stop
     /// scanning if every kind is known.
-    mutating func servicesFound(_ id: DeviceID, _ services: [UUIDString]) -> [Output] {
+    mutating func servicesFound(_ id: DeviceID, _ services: [UUIDString], at now: Int64) -> [Output] {
         guard let kind = devices.kind(of: id) else { return [] }
         let isKnown = devices.known[kind] == id
         guard isKnown || Devices.hasExpectedService(kind, in: services) else {
@@ -225,15 +225,15 @@ extension BridgeCore {
         if services.contains(DeviceInformation.service) {
             outputs.append(.read(id, characteristic: DeviceInformation.firmwareRevision))
         } else {
-            outputs += firmwareKnown(kind, nil)
+            outputs += firmwareKnown(kind, nil, at: now)
         }
         return outputs + devices.updateScan()
     }
 
-    mutating func valueRead(_ id: DeviceID, characteristic: UUIDString, _ bytes: [UInt8]) -> [Output] {
+    mutating func valueRead(_ id: DeviceID, characteristic: UUIDString, _ bytes: [UInt8], at now: Int64) -> [Output] {
         guard characteristic == DeviceInformation.firmwareRevision, let kind = devices.kind(of: id) else { return [] }
         let firmware = devices.firmwareRead(id, bytes)
-        return firmwareKnown(kind, firmware)
+        return firmwareKnown(kind, firmware, at: now)
     }
 
     mutating func deviceDisconnected(_ id: DeviceID) -> [Output] {
@@ -276,9 +276,9 @@ extension BridgeCore {
     }
 
     /// The firmware revision is read, or known to be missing (`nil`).
-    mutating func firmwareKnown(_ kind: DeviceKind, _ firmware: String?) -> [Output] {
+    mutating func firmwareKnown(_ kind: DeviceKind, _ firmware: String?, at now: Int64) -> [Output] {
         switch kind {
-        case .hub: hubFirmwareKnown(firmware)
+        case .hub: hubFirmwareKnown(firmware, at: now)
         case .click, .di2: []
         }
     }

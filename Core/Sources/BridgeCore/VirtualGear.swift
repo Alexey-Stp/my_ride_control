@@ -43,6 +43,6 @@ extension BridgeCore {
         guard gear.shift(up: isUp, at: now) else {
             return [.log("Shift \(isUp ? "up" : "down") past gear \(gear.gear) dropped")]
         }
-        return []
+        return hub.shifted(ratio: gear.ratio, at: now)
     }
 }

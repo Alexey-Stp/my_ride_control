@@ -38,6 +38,9 @@ extension BridgeCore {
         switch characteristic {
         case HubGATT.controlPoint:
             return hub.controlPointAnswer(bytes)
+        case ZwiftGATT.syncTX, ZwiftGATT.async:
+            // 0x3C is the read-back reply; RideOn replies and 0x03 riding data are only logged.
+            return bytes.first == 0x3C ? hub.readBackReply(bytes) : []
         case HubGATT.indoorBikeData:
             guard let data = HubIndoorBikeData.parse(bytes, keeping: trainer.rideData) else {
                 return [.log("Hub Indoor Bike Data too short: dropped")]
@@ -107,5 +110,23 @@ enum FTMSWrite {
 
     static func simulation(_ simulation: Simulation) -> [UInt8] {
         [0x11] + simulation.bytes
+    }
+}
+
+/// The Hub's `0x3C` read-back reply (§5.2): DeviceDataEnvelope field 1 =
+/// 520; field 2 → DeviceSettings field 1 → SubContent field 8 = ratio × 10000.
+enum ReadBackReply {
+    static let dataID: UInt64 = 520
+
+    static func ratio(_ frame: [UInt8]) -> UInt32? {
+        guard frame.first == 0x3C,
+              let envelope = Wire.protoFields(frame.dropFirst()),
+              Wire.varintField(1, in: envelope) == dataID,
+              let settingsBytes = Wire.bytesField(2, in: envelope),
+              let settings = Wire.protoFields(settingsBytes[...]),
+              let subBytes = Wire.bytesField(1, in: settings),
+              let sub = Wire.protoFields(subBytes[...]),
+              let ratio = Wire.varintField(8, in: sub) else { return nil }
+        return UInt32(truncatingIfNeeded: ratio)
     }
 }

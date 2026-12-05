@@ -35,12 +35,12 @@ public struct BridgeCore {
         case .appSubscribed(let central, let characteristic):
             outputs = trainer.subscribe(central, to: characteristic, at: now)
         case .appUnsubscribed(let central, let characteristic):
-            outputs = appUnsubscribed(central, from: characteristic)
+            outputs = appUnsubscribed(central, from: characteristic, at: now)
         case .appWrote(let central, let characteristic, let bytes):
-            outputs = appWrote(bytes, from: central, to: characteristic)
+            outputs = appWrote(bytes, from: central, to: characteristic, at: now)
         case .tick:
             gear.tick(at: now)
-            outputs = trainer.tick(at: now)
+            outputs = trainer.tick(at: now) + hub.tick(at: now)
         case .discovered(let id, let name, let services, let manufacturerData):
             outputs = discovered(id, name: name, services: services, manufacturerData: manufacturerData)
         case .connected(let id):
@@ -48,17 +48,17 @@ public struct BridgeCore {
         case .disconnected(let id):
             outputs = deviceDisconnected(id)
         case .servicesFound(let id, let services):
-            outputs = servicesFound(id, services)
+            outputs = servicesFound(id, services, at: now)
         case .valueRead(let id, let characteristic, let bytes):
-            outputs = valueRead(id, characteristic: characteristic, bytes)
+            outputs = valueRead(id, characteristic: characteristic, bytes, at: now)
         case .forget(let kind):
             outputs = forget(kind)
         case .tapped(let isUp):
             outputs = shift(up: isUp, at: now)
         case .valueChanged(let id, let characteristic, let bytes):
             outputs = deviceValueChanged(id, characteristic: characteristic, bytes, at: now)
-        case .weightsChanged:
-            outputs = []
+        case .weightsChanged(let weights):
+            outputs = weightsChanged(weights, at: now)
         }
         let screen = currentScreen
         if screen != shownScreen {
@@ -81,6 +81,7 @@ public struct BridgeCore {
             click: devices.status(.click),
             di2: devices.status(.di2),
             path: hub.path,
+            readBack: hub.readBack,
             hubProblem: hub.problem)
     }
 
@@ -111,25 +112,30 @@ public struct BridgeCore {
 
     /// The last Control Point subscription gone means the External App left:
     /// advertise again and go to a flat road (§4.5, #15).
-    private mutating func appUnsubscribed(_ central: CentralID, from characteristic: UUIDString) -> [Output] {
+    private mutating func appUnsubscribed(
+        _ central: CentralID,
+        from characteristic: UUIDString,
+        at now: Int64
+    ) -> [Output] {
         let appWasConnected = trainer.appConnected
         trainer.unsubscribe(central, from: characteristic)
         guard appWasConnected, !trainer.appConnected else { return [] }
         controlMode.reset()
         return [.advertise(true), .log("External App left: advertising again, flat road")]
-            + hub.send(.flatRoad, ratio: gear.ratio, weights: kept.weights)
+            + hub.send(.flatRoad, ratio: gear.ratio, weights: kept.weights, at: now)
     }
 
     private mutating func appWrote(
         _ bytes: [UInt8],
         from central: CentralID,
-        to characteristic: UUIDString
+        to characteristic: UUIDString,
+        at now: Int64
     ) -> [Output] {
         guard characteristic == VirtualTrainerGATT.controlPoint else {
             return [.log("write to \(characteristic) ignored")]
         }
         let (outputs, action) = trainer.write(bytes, from: central, to: &controlMode)
         guard let action else { return outputs }
-        return outputs + hub.send(action, ratio: gear.ratio, weights: kept.weights)
+        return outputs + hub.send(action, ratio: gear.ratio, weights: kept.weights, at: now)
     }
 }
