@@ -12,6 +12,7 @@ public struct BridgeCore {
     var controlMode = ControlMode()
     var trainer = VirtualTrainer()
     var devices = Devices()
+    var gear = VirtualGear()
     private var shownScreen: Screen?
 
     public init() {}
@@ -35,6 +36,7 @@ public struct BridgeCore {
         case .appWrote(let central, let characteristic, let bytes):
             outputs = appWrote(bytes, from: central, to: characteristic)
         case .tick:
+            gear.tick(at: now)
             outputs = trainer.tick(at: now)
         case .discovered(let id, let name, let services, let manufacturerData):
             outputs = discovered(id, name: name, services: services, manufacturerData: manufacturerData)
@@ -48,7 +50,9 @@ public struct BridgeCore {
             outputs = valueRead(id, characteristic: characteristic, bytes)
         case .forget(let kind):
             outputs = forget(kind)
-        case .valueChanged, .tapped, .weightsChanged:
+        case .tapped(let isUp):
+            outputs = shift(up: isUp, at: now)
+        case .valueChanged, .weightsChanged:
             outputs = []
         }
         let screen = Screen(
@@ -56,6 +60,8 @@ public struct BridgeCore {
             externalAppConnected: trainer.appConnected,
             command: controlMode.kept,
             stopped: controlMode.stopped,
+            gear: gear.gear,
+            gearFlashing: gear.flashing,
             hub: devices.status(.hub),
             click: devices.status(.click),
             di2: devices.status(.di2))
