@@ -12,12 +12,21 @@ final class Bridge: ObservableObject {
     private let log = LogFile()
     private let launchNanoseconds = DispatchTime.now().uptimeNanoseconds
     private var peripheral: Peripheral!
+    private var central: Central!
+    /// Both radios powered on: what `bluetooth(isOn:)` last told the core.
+    private var radioOn = false
     private var timer: Timer?
 
     init() {
         peripheral = Peripheral(
             onInput: { [weak self] input in self?.feed(input) },
-            onNote: { [weak self] text in self?.note(text) }
+            onNote: { [weak self] text in self?.note(text) },
+            onState: { [weak self] _ in self?.radiosChanged() }
+        )
+        central = Central(
+            onInput: { [weak self] input in self?.feed(input) },
+            onNote: { [weak self] text in self?.note(text) },
+            onState: { [weak self] _ in self?.radiosChanged() }
         )
         feed(.started(Kept()))
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -28,9 +37,18 @@ final class Bridge: ObservableObject {
     /// The app is back on screen: let the core rebuild whatever iOS cleared
     /// (§4.1, rule 7).
     func cameToForeground() {
-        if peripheral.isPoweredOn {
+        if radioOn {
             feed(.bluetooth(isOn: true))
         }
+    }
+
+    /// `bluetooth(isOn: true)` once the central and the peripheral manager
+    /// are both powered on; `false` as soon as either isn't (§3.1).
+    private func radiosChanged() {
+        let isOn = central.isPoweredOn && peripheral.isPoweredOn
+        guard isOn != radioOn else { return }
+        radioOn = isOn
+        feed(.bluetooth(isOn: isOn))
     }
 
     private var now: Int64 {
@@ -56,8 +74,10 @@ final class Bridge: ObservableObject {
             break // Already written to the log file above.
         case .publishVirtualTrainer, .advertise, .reply, .notify:
             peripheral.carryOut(output)
-        default:
-            break // The central side arrives with Central.swift.
+        case .scan, .connect, .cancel, .discoverAndSubscribe, .read, .write:
+            central.carryOut(output)
+        case .remember:
+            break // Saved with Settings.
         }
     }
 

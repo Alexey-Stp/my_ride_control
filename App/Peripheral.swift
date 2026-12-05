@@ -9,6 +9,7 @@ import Foundation
 final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     private let onInput: @MainActor (Input) -> Void
     private let onNote: @MainActor (String) -> Void
+    private let onState: @MainActor (Bool) -> Void
     private var manager: CBPeripheralManager!
 
     private var serviceAdded = false
@@ -33,9 +34,14 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
     private var statuses: [Data] = []
     private var latestBikeData: Data?
 
-    init(onInput: @escaping @MainActor (Input) -> Void, onNote: @escaping @MainActor (String) -> Void) {
+    init(
+        onInput: @escaping @MainActor (Input) -> Void,
+        onNote: @escaping @MainActor (String) -> Void,
+        onState: @escaping @MainActor (Bool) -> Void
+    ) {
         self.onInput = onInput
         self.onNote = onNote
+        self.onState = onState
         super.init()
         manager = CBPeripheralManager(delegate: self, queue: nil)
     }
@@ -150,7 +156,8 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
             latestBikeData = nil
         }
         note("peripheral state \(peripheral.state.rawValue)")
-        input(.bluetooth(isOn: isOn))
+        // The Bridge sends `bluetooth` once the central is powered on too (§3.1).
+        MainActor.assumeIsolated { onState(isOn) }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
