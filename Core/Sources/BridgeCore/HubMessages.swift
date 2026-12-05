@@ -72,14 +72,15 @@ enum NativeMessage {
 
     /// HubCommand 5 → PhysicalParam 2: `04 2A <len> 10 <varint(ratio)>`.
     static func gear(_ ratio: UInt32) -> [UInt8] {
-        command(0x2A, [0x10] + Wire.varint(UInt64(ratio)))
+        command(0x2A, field(0x10, UInt64(ratio)))
     }
 
     /// PhysicalParam with gear ratio (2), bike weight (4) and rider weight (5).
     static func physical(_ ratio: UInt32, _ weights: Weights) -> [UInt8] {
-        command(0x2A, [0x10] + Wire.varint(UInt64(ratio))
-            + [0x20] + Wire.varint(UInt64(weights.bikeKgX100))
-            + [0x28] + Wire.varint(UInt64(weights.riderKgX100)))
+        var body = field(0x10, UInt64(ratio))
+        body += field(0x20, UInt64(weights.bikeKgX100))
+        body += field(0x28, UInt64(weights.riderKgX100))
+        return command(0x2A, body)
     }
 
     /// One FTMS `0x11` as SimulationParam: wind (m/s × 100, from 0.001 m/s
@@ -87,16 +88,29 @@ enum NativeMessage {
     /// Crr = Crr × 10 (§5.2 SIM conversion).
     static func grade(from simulation: Simulation) -> [UInt8] {
         let wind = Int32(simulation.wind)
-        let windX100 = (wind + (wind >= 0 ? 5 : -5)) / 10
-        return command(0x22, [0x08] + Wire.varint(UInt64(Wire.zigzag(windX100)))
-            + [0x10] + Wire.varint(UInt64(Wire.zigzag(Int32(simulation.grade))))
-            + [0x18] + Wire.varint(UInt64(simulation.cw) * 100)
-            + [0x20] + Wire.varint(UInt64(simulation.crr) * 10))
+        let windX100: Int32 = (wind + (wind >= 0 ? 5 : -5)) / 10
+        let grade = Int32(simulation.grade)
+        var body = field(0x08, UInt64(Wire.zigzag(windX100)))
+        body += field(0x10, UInt64(Wire.zigzag(grade)))
+        body += field(0x18, UInt64(simulation.cw) * 100)
+        body += field(0x20, UInt64(simulation.crr) * 10)
+        return command(0x22, body)
     }
 
     /// HubCommand (type `0x04`) with one length-delimited field.
     private static func command(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
-        [0x04, tag] + Wire.varint(UInt64(body.count)) + body
+        var bytes: [UInt8] = [0x04, tag]
+        bytes += Wire.varint(UInt64(body.count))
+        bytes += body
+        return bytes
+    }
+
+    /// One varint field: its key byte, then the value. Built a step at a time
+    /// because long `+` chains of literals time out in Swift 6.0's type checker.
+    private static func field(_ key: UInt8, _ value: UInt64) -> [UInt8] {
+        var bytes: [UInt8] = [key]
+        bytes += Wire.varint(value)
+        return bytes
     }
 }
 
