@@ -114,7 +114,10 @@ struct HubLink {
                 return [grade, gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)]
             case .erg(let watts):
                 inErg = true
+                // No native message goes out during ERG (§4.3): neither a
+                // held gear nor a read-back.
                 heldRatio = nil
+                readBackArmed = false
                 return [ftms(id, FTMSWrite.targetPower(watts))]
             case .flatRoad:
                 let gear = gearWrite(id, ratio, physical: weightsPending ? weights : nil, at: now)

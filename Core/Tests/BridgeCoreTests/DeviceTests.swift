@@ -96,23 +96,25 @@ struct DeviceTests {
         #expect(remember != nil && scanOff != nil && remember! < scanOff!)
     }
 
-    @Test("Rule 3: a candidate without its service is cancelled, and the next one is tried")
+    /// iOS reports each advertiser once per scan, so the scan restarts
+    /// whenever the next device of a kind is wanted.
+    @Test("Rule 3: a candidate without its service is cancelled, and a fresh scan tries the next one")
     func wrongServicesCancel() {
         var session = Session.launched()
         session.send(.discovered(hubID, name: "Hub?", services: ["1826"], manufacturerData: []))
         session.send(.connected(hubID))
         let out = session.send(.servicesFound(hubID, ["180A"]))
-        #expect(out.bluetooth == [.cancel(hubID)])
+        #expect(out.bluetooth == [.cancel(hubID), .scan(true)])
         let other = Input.discovered(otherHubID, name: "Zwift Hub", services: ["1826"], manufacturerData: [])
         #expect(session.send(other).bluetooth == [.connect(otherHubID)])
     }
 
-    @Test("A candidate lost before it's remembered isn't reconnected")
+    @Test("A candidate lost before it's remembered isn't reconnected; a fresh scan finds it or the next")
     func candidateLostBeforeRemembered() {
         var session = Session.launched()
         session.send(.discovered(hubID, name: "Zwift Hub", services: ["1826"], manufacturerData: []))
         session.send(.connected(hubID))
-        #expect(session.send(.disconnected(hubID)).bluetooth.isEmpty)
+        #expect(session.send(.disconnected(hubID)).bluetooth == [.scan(true)])
         #expect(session.screen?.hub == .searching)
         let other = Input.discovered(otherHubID, name: "Zwift Hub", services: ["1826"], manufacturerData: [])
         #expect(session.send(other).bluetooth == [.connect(otherHubID)])
@@ -177,5 +179,32 @@ struct DeviceTests {
         session.send(.forget(.hub))
         session.connectHub()
         #expect(session.screen?.hub == .connected(name: "Zwift Hub", firmware: "5.2.2"))
+    }
+
+    @Test("Review Focus 1: a forgotten device is ignored until relaunch, so the Tacx can't be picked again")
+    func forgottenStaysForgotten() {
+        var session = Session.launched()
+        session.connectHub(tacxID, name: "Tacx Neo 2T", zwiftService: false)
+        session.send(.forget(.hub))
+        let tacxAgain = Input.discovered(tacxID, name: "Tacx Neo 2T", services: ["1826"], manufacturerData: [])
+        let out = session.send(tacxAgain)
+        #expect(out.bluetooth.isEmpty)
+        #expect(out.logs == ["hub \(tacxID) forgotten: ignored until relaunch"])
+        let hub = Input.discovered(hubID, name: "Zwift Hub", services: ["1826"], manufacturerData: [])
+        #expect(session.send(hub).bluetooth == [.connect(hubID)])
+    }
+
+    @Test("Forget while already scanning for another kind restarts the scan")
+    func forgetWhileScanningRestarts() {
+        var session = Session.launched()
+        session.connectHub(tacxID, name: "Tacx Neo 2T", zwiftService: false)
+        #expect(session.send(.forget(.hub)).bluetooth == [.cancel(tacxID), .remember(.hub, nil), .scan(true)])
+    }
+
+    @Test("A Known Device that drops doesn't restart the scan: its connection request is pending")
+    func knownDropKeepsScan() {
+        var session = Session.launched()
+        session.connectHub()
+        #expect(session.send(.disconnected(hubID)).bluetooth == [.connect(hubID)])
     }
 }

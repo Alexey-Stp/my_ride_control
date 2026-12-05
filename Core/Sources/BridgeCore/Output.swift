@@ -1,6 +1,7 @@
 /// Everything the core asks the app layer to do, in order.
 public enum Output: Equatable, Sendable {
-    /// Start or stop scanning, with no service filter.
+    /// Start or stop scanning, with no service filter. `true` restarts a
+    /// running scan, since iOS reports each advertiser once per scan.
     case scan(Bool)
     /// A pending connection request, which never times out.
     case connect(DeviceID)

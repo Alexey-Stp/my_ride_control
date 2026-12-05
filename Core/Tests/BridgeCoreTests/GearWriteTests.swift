@@ -112,6 +112,15 @@ struct GearWriteTests {
         #expect(session.write(fivePercentFTMS).deviceWrites == [native(fivePercent), native(gear13)])
     }
 
+    @Test("No read-back goes out once ERG starts, even right after a gear write (§4.3)")
+    func noReadBackInErg() {
+        var session = nativeHub()
+        session.send(.tapped(up: true), after: 1000)
+        session.write([0x05, 0x96, 0x00])
+        #expect(session.send(.tick, after: 100).writes(to: hubID, on: syncRX).isEmpty)
+        #expect(session.ride(for: 500).writes(to: hubID, on: syncRX).isEmpty)
+    }
+
     @Test("A weight change in SIM sends PhysicalParam at once")
     func weightsInSim() {
         var session = nativeHub()

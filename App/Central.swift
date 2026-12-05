@@ -59,6 +59,12 @@ final class Central: NSObject {
         switch output {
         case .scan(let isOn):
             coreWantsScan = isOn
+            // iOS reports each advertiser once per scan: `scan(true)` starts
+            // afresh, so devices seen earlier are reported again (§3.1).
+            if isOn, scanning {
+                scanning = false
+                manager.stopScan()
+            }
             updateScan()
         case .connect(let id):
             connect(id)
@@ -216,7 +222,10 @@ extension Central: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let isOn = central.state == .poweredOn
         if !isOn {
-            // iOS drops every connection, pending request and scan.
+            // iOS drops every connection, pending request and scan. Below
+            // `.poweredOff` (resetting, unauthorized) every peripheral object
+            // becomes invalid, so none is kept: `connect` retrieves them again.
+            peripherals = [:]
             scanning = false
             unresolved = []
             discoveries = [:]

@@ -169,7 +169,7 @@ public enum Input {
 }
 
 public enum Output {
-    case scan(Bool)                                       // start or stop scanning
+    case scan(Bool)                                       // start or stop scanning; true restarts a running scan, so every advertiser is reported again
     case connect(DeviceID)                                // a pending connection request (never times out)
     case cancel(DeviceID)
     case discoverAndSubscribe(DeviceID, kind: DeviceKind) // the services and characteristics listed in §5
@@ -259,7 +259,7 @@ Decided in [Connecting, reconnecting and what the Bridge remembers](https://gith
    - A Click v1 or a Click v2 left pod is logged and ignored.
 3. **On connect:** `discoverAndSubscribe`, then read the firmware revision. Once the device's expected service is found, `remember(kind, id)` makes it the Known Device. Scanning stops when all three kinds are known.
 4. **On disconnect:** the status becomes "Lost, waiting", and `connect(id)` is sent again at once. iOS never times out a connection request, so there's no retry timer and no repeated scanning.
-5. **Forget** (`forget(kind)`): cancels the connection, sends `remember(kind, nil)` and scans for that kind again.
+5. **Forget** (`forget(kind)`): cancels the connection, sends `remember(kind, nil)` and scans for that kind again. The forgotten device is ignored until the next launch, so a second FTMS trainer seen first (a Tacx) isn't picked again.
 6. **Bluetooth off:** every status becomes "Searching", and the External App counts as gone.
 7. **Bluetooth on, or the app back on screen:** the Bridge rebuilds whatever is gone:
    - it publishes the Virtual Trainer again if iOS cleared it (it always does on power-off);

@@ -13,6 +13,9 @@ struct Devices {
     private var connected: Set<DeviceID> = []
     private var names: [DeviceID: String] = [:]
     private var firmware: [DeviceID: String] = [:]
+    /// Devices forgotten this launch. Forget means "not this one", so they
+    /// aren't picked again until the next launch.
+    private var forgotten: Set<DeviceID> = []
     private var radioOn = false
     private var scanning = false
 
@@ -22,6 +25,10 @@ struct Devices {
 
     func kind(of id: DeviceID) -> DeviceKind? {
         DeviceKind.allCases.first { known[$0] == id || candidates[$0] == id }
+    }
+
+    func isForgotten(_ id: DeviceID) -> Bool {
+        forgotten.contains(id)
     }
 
     func isConnected(_ kind: DeviceKind) -> Bool {
@@ -138,10 +145,12 @@ struct Devices {
         return true
     }
 
-    /// Rule 5. Returns the Known Device to cancel, if any.
+    /// Rule 5. Returns the Known Device to cancel, if any. It stays
+    /// forgotten until the next launch.
     mutating func forget(_ kind: DeviceKind) -> DeviceID? {
         guard let id = known[kind] else { return nil }
         known[kind] = nil
+        forgotten.insert(id)
         pending.remove(id)
         connected.remove(id)
         firmware[id] = nil
@@ -181,6 +190,15 @@ struct Devices {
         scanning = wanted
         return [.scan(wanted)]
     }
+
+    /// iOS reports each advertiser once per scan, so when the next device of
+    /// a kind is wanted (a candidate dropped or rejected, a kind forgotten)
+    /// the scan starts afresh, even if one is running.
+    mutating func restartScan() -> [Output] {
+        guard radioOn, DeviceKind.allCases.contains(where: { known[$0] == nil }) else { return updateScan() }
+        scanning = true
+        return [.scan(true)]
+    }
 }
 
 // MARK: - Routing
@@ -194,6 +212,9 @@ extension BridgeCore {
     ) -> [Output] {
         switch Devices.recognise(name: name, services: services, manufacturerData: manufacturerData) {
         case .device(let kind):
+            guard !devices.isForgotten(id) else {
+                return [.log("\(kind.rawValue) \(id) forgotten: ignored until relaunch")]
+            }
             return devices.discovered(id, name: name, as: kind) ? [.connect(id)] : []
         case .ignored(let reason):
             return [.log(reason)]
@@ -218,7 +239,7 @@ extension BridgeCore {
         guard isKnown || Devices.hasExpectedService(kind, in: services) else {
             devices.reject(id, as: kind)
             let note = Output.log("\(kind.rawValue) candidate \(id) lacks its service; cancelled")
-            return [.cancel(id), note] + devices.updateScan()
+            return [.cancel(id), note] + devices.restartScan()
         }
         var outputs: [Output] = devices.remember(id, as: kind) ? [.remember(kind, id)] : []
         outputs += deviceReady(kind, id, services: services)
@@ -240,13 +261,18 @@ extension BridgeCore {
         let kind = devices.kind(of: id)
         let wasKnown = kind.map { devices.known[$0] == id } ?? false
         var outputs: [Output] = devices.disconnected(id) ? [.connect(id)] : []
-        if let kind, wasKnown { outputs += deviceLost(kind) }
+        guard let kind else { return outputs }
+        if wasKnown {
+            outputs += deviceLost(kind)
+        } else {
+            outputs += devices.restartScan()
+        }
         return outputs
     }
 
     mutating func forget(_ kind: DeviceKind) -> [Output] {
         guard let id = devices.forget(kind) else { return [] }
-        return [.cancel(id), .remember(kind, nil)] + deviceLost(kind) + devices.updateScan()
+        return [.cancel(id), .remember(kind, nil)] + deviceLost(kind) + devices.restartScan()
     }
 
     // MARK: Per-kind hooks

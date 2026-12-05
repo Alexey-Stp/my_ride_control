@@ -31,9 +31,12 @@ final class Bridge: ObservableObject {
             onState: { [weak self] _ in self?.radiosChanged() }
         )
         feed(.started(settings.kept))
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.feed(.tick) }
         }
+        // Common modes, so the tick keeps going while a screen scrolls.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     /// The app is back on screen: let the core rebuild whatever iOS cleared
